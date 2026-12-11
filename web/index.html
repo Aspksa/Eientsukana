@@ -32,7 +32,7 @@
     </div>
   </header>
 
-  <main class="workspace" id="workspace">
+  <main class="workspace" id="workspace" data-mode="dashboard">
     <aside class="panel directory" aria-label="Структура памяти и календарь">
       <section>
         <h2 class="panel-title">Структура</h2>
@@ -86,6 +86,10 @@
           <button type="button" id="zoom-reset" aria-label="Вернуть вид в центр">100%</button>
           <button type="button" id="zoom-in" aria-label="Увеличить масштаб">+</button>
         </div>
+        <nav class="dashboard-shortcuts" aria-label="Панели командного центра">
+          <button type="button" id="find-record-button">Найти запись</button>
+          <button type="button" id="memory-state-button">Состояние ядра</button>
+        </nav>
       </div>
     </section>
 
@@ -93,7 +97,10 @@
       <button id="atlas-panel-close" class="atlas-panel-close" type="button" hidden>Закрыть панель</button>
       <div id="atlas-records" hidden></div>
       <section class="overview">
-        <h2 class="panel-title">Состояние ядра</h2>
+        <div class="overview-heading">
+          <h2 class="panel-title" id="memory-state-heading" tabindex="-1">Состояние ядра</h2>
+          <button type="button" id="new-record-button" aria-controls="record-editor">+ Запись</button>
+        </div>
         <div class="metrics" id="metrics"></div>
       </section>
       <details class="inspector-section" open>
@@ -109,7 +116,7 @@
         <summary>Выбранная запись</summary>
         <div class="inspector-copy" id="record-details">Выберите запись на карте</div>
       </details>
-      <details class="inspector-section" open>
+      <details class="inspector-section" id="record-editor" open>
         <summary>Добавить запись</summary>
         <form class="memory-form" id="record-form">
           <input id="record-title" maxlength="160" placeholder="Название" aria-label="Название записи" required>
