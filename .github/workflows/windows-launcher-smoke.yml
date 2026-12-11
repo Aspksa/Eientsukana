@@ -24,14 +24,23 @@ jobs:
           Push-Location $env:RUNNER_TEMP
           try {
             $console = @('PRAGMA user_version;', '.quit') | & $bat /sqlite | Out-String
-            if ($LASTEXITCODE -ne 0 -or $console -notmatch 'SQLite version') { throw "SQLite console failed: $console" }
+            if ($LASTEXITCODE -ne 0 -or $console -notmatch '\(\s*1\s*,\s*\)') { throw "SQLite console failed: $console" }
             Remove-Item -LiteralPath (Join-Path $project 'Eientsukana.db')
             $console = @('PRAGMA user_version;', '.quit') | & $bat /sqlite | Out-String
-            if ($LASTEXITCODE -ne 0 -or $console -notmatch 'SQLite version' -or
+            if ($LASTEXITCODE -ne 0 -or $console -notmatch '\(\s*1\s*,\s*\)' -or
                 -not (Test-Path -LiteralPath (Join-Path $project 'Eientsukana.db'))) { throw 'SQLite initialization failed' }
           } finally {
             Pop-Location
           }
+
+          if (Get-Command py.exe -ErrorAction SilentlyContinue) {
+            $pythonExe = (& py.exe -3 -c 'import sys; print(sys.executable)' | Select-Object -Last 1)
+          } else {
+            $pythonExe = (& python.exe -c 'import sys; print(sys.executable)' | Select-Object -Last 1)
+          }
+          if (-not (Test-Path -LiteralPath $pythonExe)) { throw 'Python path was not resolved' }
+          $env:PATH = @((Split-Path $pythonExe), (Join-Path $env:SystemRoot 'System32')) -join ';'
+          if (Get-Command py.exe -ErrorAction SilentlyContinue) { throw 'Expected to exercise the fallback without py.exe' }
 
           $stdout = Join-Path $env:RUNNER_TEMP 'eientsukana.out'
           $stderr = Join-Path $env:RUNNER_TEMP 'eientsukana.err'
