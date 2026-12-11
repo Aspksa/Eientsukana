@@ -26,6 +26,10 @@
   const workspace = ui("workspace");
   const inspector = ui("inspector");
   const atlasPanelButton = ui("atlas-panel-button");
+  const vkSummary = ui("vk-core-summary");
+  const vkOrbitToggle = ui("atlas-vk-toggle");
+  const vkOrbitKey = ui("vk-orbit-key");
+  const vkOrbitRadius = 398;
   const recordSection = ui("record-section");
   const recordHome = recordSection.parentElement;
   const stackedScreen = window.matchMedia("(max-width: 900px)");
@@ -36,6 +40,9 @@
   const loaded = { records: [], links: [] };
   const zoom = { scale: 1, x: 0, y: 0 };
   let mode = "dashboard";
+  let vkGroups = [];
+  let vkOrbitVisible = true;
+  let vkReceiving = "";
   let atlasPortrait = false;
   let filter = "";
   let selection = null;
@@ -378,8 +385,66 @@
       }
     });
     drawCenter(atlas);
+    drawVkOrbit();
     updateGraphSelection();
     applyCamera();
+  }
+
+  function drawVkOrbit() {
+    const focused = document.activeElement?.dataset?.vkSource;
+    ui("graph-vk-orbit")?.remove();
+    if (mode !== "atlas" || !vkOrbitVisible || !vkGroups.length) return;
+    const orbit = svg("g", { id: "graph-vk-orbit", role: "group", "aria-label": "Источники ВКонтакте" }, world);
+    const track = railStretch();
+    svg("ellipse", {
+      rx: vkOrbitRadius * track.x, ry: vkOrbitRadius * track.y,
+      fill: "none", stroke: "#4b8db0", "stroke-opacity": .52, "stroke-dasharray": "3 5",
+    }, orbit);
+    vkGroups.forEach((group, index) => {
+      const { slug, name, mode, connectionError } = group;
+      const receiving = slug === vkReceiving;
+      const color = receiving ? "#97ddff" : connectionError ? "#eb9aa7" : mode ? "#5fd7c2" : "#7d95a6";
+      const status = receiving ? "получаем данные" : connectionError ? "ошибка подключения" : mode ? "на связи" : "без ключа";
+      const angle = -Math.PI / 2 + tau * index / vkGroups.length;
+      const point = railPoint(angle, vkOrbitRadius);
+      const control = graphControl(orbit, "ВК · " + (name || "@" + slug) + " · " + status,
+        () => openVk(slug), { "data-vk-source": slug });
+      dot(control, point, 9.5, { fill: "#101f2a", stroke: color, class: "focus-ring", "stroke-opacity": .78 });
+      dot(control, point, receiving ? 4.6 : 3.2, { fill: color, class: receiving ? "graph-pulse" : "" });
+      if (vkGroups.length <= 6) {
+        const label = railPoint(angle, vkOrbitRadius - 16);
+        const short = slug.length > 18 ? slug.slice(0, 17) + "…" : slug;
+        const width = (short.length + 1) * 6 + 12;
+        const xLimit = (vkOrbitRadius + 10) * track.x - width / 2;
+        const x = Math.max(-xLimit, Math.min(xLimit, label.x));
+        const center = label.y < 0 ? label.y + 9 : label.y - 9;
+        svg("rect", {
+          x: x - width / 2, y: center - 8, width, height: 16, rx: 4,
+          fill: "#0b1821", stroke: color, "stroke-opacity": .33,
+        }, control);
+        text(control, "@" + short, x, center + 3.3, color, 9.2);
+      }
+      if (focused === slug) control.focus({ preventScroll: true });
+    });
+  }
+
+  function updateVkVisuals() {
+    vkSummary.hidden = mode !== "dashboard" || !vkGroups.length;
+    vkOrbitToggle.hidden = mode !== "atlas" || !vkGroups.length;
+    vkOrbitKey.hidden = vkOrbitToggle.hidden || !vkOrbitVisible;
+    vkOrbitToggle.setAttribute("aria-pressed", String(vkOrbitVisible));
+    const connected = vkGroups.filter((group) => group.mode && !group.connectionError).length;
+    const errors = vkGroups.filter((group) => group.connectionError).length;
+    const posts = vkGroups.reduce((count, group) => count + (group.cachedPosts || 0), 0);
+    const parts = ["Групп " + vkGroups.length, "На связи " + connected, "Записей " + posts];
+    if (errors) parts.push("Сбоев " + errors);
+    ui("vk-core-counts").textContent = vkReceiving ? "Получаем данные @" + vkReceiving : parts.join(" · ");
+    const lastReceived = Math.max(0, ...vkGroups.map((group) => group.received || 0));
+    vkSummary.title = lastReceived ? "Данные ВК получены " + new Intl.DateTimeFormat("ru-RU", {
+      dateStyle: "short", timeStyle: "short",
+    }).format(new Date(lastReceived * 1000)) : "Открыть список групп ВК";
+    if (fitGraph()) drawGraph();
+    else drawVkOrbit();
   }
 
   function updateGraphSelection() {
@@ -591,7 +656,7 @@
     if (!width || !height) return false;
     const portrait = width < height * .92;
     const stretch = railStretch(portrait);
-    const extent = 390;
+    const extent = vkOrbitVisible && vkGroups.length ? vkOrbitRadius + 17 : 390;
     const scale = Math.min(width / (2 * extent * stretch.x), height / (2 * extent * stretch.y));
     graph.setAttribute("viewBox", [-width / scale / 2, -height / scale / 2, width / scale, height / scale].join(" "));
     const changed = atlasPortrait !== portrait;
@@ -642,6 +707,9 @@
     resetCamera();
     fitGraph();
     drawGraph();
+    vkSummary.hidden = mode !== "dashboard" || !vkGroups.length;
+    vkOrbitToggle.hidden = !atlas || !vkGroups.length;
+    vkOrbitKey.hidden = vkOrbitToggle.hidden || !vkOrbitVisible;
     if (focusPanel) {
       if (!ui("prompt").disabled) ui("prompt").focus({ preventScroll: true });
       if (stackedScreen.matches) ui("chat-panel").scrollIntoView({ block: "nearest" });
@@ -650,10 +718,36 @@
     }
   }
 
+  function openVk(slug = "") {
+    setMode("vk");
+    window.dispatchEvent(new CustomEvent("eientsukana:open-vk", { detail: slug }));
+  }
+
   ui("dashboard-button").addEventListener("click", () => setMode("dashboard"));
   ui("atlas-button").addEventListener("click", () => setMode("atlas"));
   ui("chat-button").addEventListener("click", () => setMode("chat", true));
-  ui("vk-button").addEventListener("click", () => setMode("vk"));
+  ui("vk-button").addEventListener("click", () => openVk());
+  vkSummary.addEventListener("click", () => openVk());
+  vkOrbitToggle.addEventListener("click", () => {
+    vkOrbitVisible = !vkOrbitVisible;
+    updateVkVisuals();
+  });
+  window.addEventListener("eientsukana:vk-groups", (event) => {
+    vkGroups = event.detail;
+    updateVkVisuals();
+  });
+  window.addEventListener("eientsukana:vk-receiving", (event) => {
+    vkReceiving = event.detail;
+    updateVkVisuals();
+  });
+  api("/api/vk/overview").then(({ groups }) => {
+    if (!vkGroups.length) {
+      vkGroups = groups;
+      updateVkVisuals();
+    }
+  }).catch(() => {
+    // The local VK data can be loaded again by opening the VK tab.
+  });
   ui("find-record-button").addEventListener("click", () => {
     recordHome.scrollIntoView({ block: "start" });
     ui("record-search").focus({ preventScroll: true });

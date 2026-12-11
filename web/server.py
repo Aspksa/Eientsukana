@@ -277,6 +277,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.respond(200, {"model": settings[1] if settings else ""})
             elif self.path == "/api/memory":
                 self.respond(200, load_memory())
+            elif self.path == "/api/vk/overview":
+                with closing(settings_db()) as db:
+                    vk.prepare(db)
+                    self.respond(200, {"groups": vk.group_list(db)})
             elif self.path == "/api/vk" or self.path.startswith("/api/vk?"):
                 query = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
                 slug = vk.group_address(query.get("group", [vk.DEFAULT_GROUP])[0])
