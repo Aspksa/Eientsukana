@@ -11,6 +11,8 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+import vk
+
 
 ROOT = Path(__file__).resolve().parent
 HOST, PORT = "127.0.0.1", 8765
@@ -21,11 +23,15 @@ ASSETS = {
     "/style.css": ("style.css", "text/css"),
     "/app.js": ("app.js", "text/javascript"),
     "/atlas.js": ("atlas.js", "text/javascript"),
+    "/vk.js": ("vk.js", "text/javascript"),
     "/favicon.svg": ("favicon.svg", "image/svg+xml"),
 }
 MEMORY_CATEGORIES = {
     "Личность", "Знания", "Навыки", "Опыт", "Документы",
     "Цели", "Эмоции", "Логика", "Воспоминания",
+}
+VK_ACTIONS = {
+    "/api/vk/connect", "/api/vk/disconnect", "/api/vk/refresh", "/api/vk/draft", "/api/vk/publish",
 }
 
 
@@ -270,6 +276,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.respond(200, {"model": settings[1] if settings else ""})
             elif self.path == "/api/memory":
                 self.respond(200, load_memory())
+            elif self.path == "/api/vk":
+                with closing(settings_db()) as db:
+                    vk.prepare(db)
+                    self.respond(200, vk.state(db))
             else:
                 raise AppError(404, "Страница не найдена.")
         except AppError as error:
@@ -283,7 +293,7 @@ class Handler(BaseHTTPRequestHandler):
             origin = f"http://{HOST}:{self.server.server_port}"
             if self.headers.get("Origin") != origin:
                 raise AppError(403, "Запрос доступен только из приложения.")
-            if self.path not in {"/api/models", "/api/settings", "/api/chat", "/api/memory", "/api/memory/links"}:
+            if self.path not in {"/api/models", "/api/settings", "/api/chat", "/api/memory", "/api/memory/links"} | VK_ACTIONS:
                 raise AppError(404, "Страница не найдена.")
             if self.headers.get_content_type() != "application/json":
                 raise AppError(415, "Ожидается запрос в формате JSON.")
@@ -293,6 +303,9 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(size))
             if not isinstance(body, dict):
                 raise AppError(400, "Неверный формат запроса.")
+            if self.path in VK_ACTIONS:
+                self.respond(200, self.vk_action(body))
+                return
             if self.path == "/api/memory":
                 self.respond(201, add_memory_record(body))
                 return
@@ -314,12 +327,25 @@ class Handler(BaseHTTPRequestHandler):
                 raise AppError(400, "Выберите доступную модель Cloud.ru.")
             save_settings(secret, model)
             self.respond(200, {"model": model})
-        except AppError as error:
+        except (AppError, vk.VkError) as error:
             self.respond(error.status, {"error": str(error)})
         except (ValueError, UnicodeError):
             self.respond(400, {"error": "Неверный формат запроса."})
         except (OSError, sqlite3.Error):
             self.respond(500, {"error": "Не удалось обработать запрос. Проверьте доступ к локальным настройкам."})
+
+    def vk_action(self, body):
+        with closing(settings_db()) as db:
+            vk.prepare(db)
+            if self.path == "/api/vk/connect":
+                return vk.configure(db, body, windows_secret)
+            if self.path == "/api/vk/disconnect":
+                return vk.disconnect(db)
+            if self.path == "/api/vk/refresh":
+                return vk.refresh(db, windows_secret)
+            if self.path == "/api/vk/draft":
+                return vk.save_draft(db, body)
+            return vk.publish(db, body, windows_secret)
 
 
 def main():
