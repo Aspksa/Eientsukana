@@ -64,6 +64,7 @@
         <h1 id="stage-title">Eientsukana <span>／</span> Cognitive Core</h1>
         <p id="stage-subtitle">Когнитивное ядро</p>
       </div>
+      <button id="atlas-panel-button" class="atlas-panel-button" type="button" aria-controls="inspector" aria-expanded="false" hidden>Записи</button>
       <div class="graph-frame">
         <svg id="memory-graph" viewBox="-400 -400 800 800" aria-label="Интерактивная карта памяти">
           <defs>
@@ -89,6 +90,7 @@
     </section>
 
     <aside class="panel inspector" id="inspector" aria-label="Состояние и управление памятью">
+      <button id="atlas-panel-close" class="atlas-panel-close" type="button" hidden>Закрыть панель</button>
       <div id="atlas-records" hidden></div>
       <section class="overview">
         <h2 class="panel-title">Состояние ядра</h2>
