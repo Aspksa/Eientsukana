@@ -250,9 +250,10 @@
   editor.addEventListener("input", syncControls);
   key.addEventListener("input", syncControls);
   keyMode.addEventListener("change", () => {
-    ui("vk-key-hint").textContent = keyMode.value === "write"
-      ? "Нужен пользовательский ключ с доступом wall от редактора или администратора сообщества."
-      : "Используйте сервисный ключ вашего приложения VK API.";
+    const writing = keyMode.value === "write";
+    ui("vk-service-help").hidden = writing;
+    ui("vk-user-help").hidden = !writing;
+    key.setAttribute("aria-describedby", (writing ? "vk-user-hint" : "vk-service-hint") + " vk-key-storage");
   });
 
   ui("vk-connect-form").addEventListener("submit", (event) => {

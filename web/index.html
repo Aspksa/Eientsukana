@@ -208,8 +208,22 @@
                   <option value="write">Мониторинг и публикация · ключ пользователя</option>
                 </select>
                 <label for="vk-token">Ключ доступа</label>
-                <input id="vk-token" type="password" maxlength="4096" autocomplete="off" spellcheck="false" required>
-                <p class="panel-note" id="vk-key-hint">Используйте сервисный ключ вашего приложения VK API.</p>
+              <input id="vk-token" type="password" maxlength="4096" autocomplete="off" spellcheck="false"
+                     aria-describedby="vk-service-hint vk-key-storage" required>
+              <div id="vk-service-help">
+                <p class="panel-note" id="vk-service-hint">В кабинете VK ID выберите приложение, откройте «Информация о приложении» и скопируйте «Сервисный ключ».</p>
+                <p class="vk-key-links">
+                  <a class="vk-link" href="https://id.vk.com/about/business/go" target="_blank" rel="noopener noreferrer">Кабинет VK ID ↗</a>
+                  <a class="vk-link" href="https://dev.vk.ru/ru/api/access-token/getting-started" target="_blank" rel="noopener noreferrer">Ключи VK API ↗</a>
+                </p>
+              </div>
+              <div id="vk-user-help" hidden>
+                <p class="panel-note" id="vk-user-hint">Для публикации нужен пользовательский ключ редактора или администратора группы с правом wall и доступом к wall.post.</p>
+                <p class="vk-key-links">
+                  <a class="vk-link" href="https://id.vk.com/about/business/go/docs/ru/vkid/latest/vk-id/connection/realization" target="_blank" rel="noopener noreferrer">Авторизация VK ID ↗</a>
+                  <a class="vk-link" href="https://dev.vk.ru/ru/method/wall.post" target="_blank" rel="noopener noreferrer">Доступ к публикации ↗</a>
+                </p>
+              </div>
                 <p class="panel-note" id="vk-key-storage">Ключ хранится в локальном профиле Windows с шифрованием DPAPI.</p>
                 <div class="vk-actions">
                   <button id="vk-connect" class="primary" type="submit" disabled>Проверить и сохранить</button>
