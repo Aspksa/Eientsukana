@@ -3,30 +3,141 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Eientsukana</title>
+  <title>Eientsukana — Когнитивное ядро</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
   <script src="/app.js" defer></script>
+  <script src="/atlas.js" defer></script>
 </head>
 <body>
   <header class="topbar">
-    <span class="brand"><span class="mark" aria-hidden="true">E</span>Eientsukana</span>
-    <button class="secondary" id="settings-button" type="button">Настройки</button>
+    <a class="brand" href="/" aria-label="Eientsukana, главная">
+      <svg class="seal" viewBox="0 0 32 32" aria-hidden="true">
+        <circle cx="16" cy="16" r="13"/><circle cx="16" cy="16" r="8"/>
+        <path d="M16 3 19 13 29 16 19 19 16 29 13 19 3 16 13 13Z"/><circle cx="16" cy="16" r="2" fill="currentColor"/>
+      </svg>
+      <span><strong>Eientsukana</strong><small>Когнитивное ядро</small></span>
+    </a>
+    <nav class="navigation" aria-label="Режим работы">
+      <button id="dashboard-button" type="button" aria-pressed="true">Командный центр</button>
+      <button id="atlas-button" type="button" aria-pressed="false">Атлас памяти</button>
+      <button id="chat-button" type="button" aria-pressed="false">Чат</button>
+    </nav>
+    <div class="top-actions">
+      <button id="presentation-button" type="button" aria-pressed="false">Презентация</button>
+      <button id="settings-button" type="button" aria-label="Настройки Cloud.ru">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/><path d="M5 2v4m6 0v4m-5 0v4"/></svg>
+        <span>Настройки</span>
+      </button>
+    </div>
   </header>
-  <main class="workspace">
-    <aside class="connection" aria-labelledby="provider">
-      <div class="signal" aria-hidden="true"><i></i><i></i><i></i></div>
-      <h1 id="provider">Cloud.ru</h1>
-      <p class="status" id="connection-status" role="status">Загрузка настроек…</p>
-      <button class="connect" id="connect-button" type="button" hidden>Подключить Cloud.ru</button>
+
+  <main class="workspace" id="workspace">
+    <aside class="panel directory" aria-label="Структура памяти и календарь">
+      <section>
+        <h2 class="panel-title">Структура</h2>
+        <div class="category-list" id="category-list"></div>
+      </section>
+      <section class="record-section" id="record-section">
+        <h2 class="panel-title"><label for="record-search">Записи</label></h2>
+        <input id="record-search" type="search" placeholder="Поиск записи" autocomplete="off">
+        <div class="record-list" id="record-list" aria-label="Список записей"></div>
+      </section>
+      <section class="chronicle" aria-labelledby="chronicle-title">
+        <h2 class="panel-title" id="chronicle-title">Местное время</h2>
+        <time id="local-clock"></time>
+        <details open>
+          <summary>Календарь</summary>
+          <div class="calendar-head">
+            <button type="button" id="previous-month" aria-label="Предыдущий месяц">‹</button>
+            <span id="calendar-month" aria-live="polite"></span>
+            <button type="button" id="next-month" aria-label="Следующий месяц">›</button>
+          </div>
+          <div class="calendar" id="calendar" aria-label="Дни месяца"></div>
+          <p id="calendar-selection" class="calendar-date" aria-live="polite"></p>
+        </details>
+      </section>
     </aside>
-    <section class="chat" aria-labelledby="chat-title">
+
+    <section class="panel stage" id="stage" aria-labelledby="stage-title">
+      <div class="stage-heading">
+        <h1 id="stage-title">Eientsukana <span>／</span> Cognitive Core</h1>
+        <p id="stage-subtitle">Когнитивное ядро</p>
+      </div>
+      <div class="graph-frame">
+        <svg id="memory-graph" viewBox="-400 -400 800 800" aria-label="Интерактивная карта памяти">
+          <defs>
+            <radialGradient id="core-glow">
+              <stop stop-color="#43d5bb" stop-opacity=".24"/>
+              <stop offset="1" stop-color="#43d5bb" stop-opacity="0"/>
+            </radialGradient>
+            <symbol id="core-mark" viewBox="-16 -16 32 32">
+              <circle r="13"/><circle r="8"/><path d="M0-13 3-3 13 0 3 3 0 13-3 3-13 0-3-3Z"/><circle r="2" fill="currentColor"/>
+            </symbol>
+          </defs>
+          <g id="graph-world"></g>
+        </svg>
+      </div>
+      <div class="stage-foot">
+        <p id="graph-hint">Нажмите на ядро, чтобы открыть атлас</p>
+        <div class="zoom-tools" id="zoom-tools" hidden aria-label="Масштаб атласа">
+          <button type="button" id="zoom-out" aria-label="Уменьшить масштаб">−</button>
+          <button type="button" id="zoom-reset" aria-label="Вернуть вид в центр">100%</button>
+          <button type="button" id="zoom-in" aria-label="Увеличить масштаб">+</button>
+        </div>
+      </div>
+    </section>
+
+    <aside class="panel inspector" id="inspector" aria-label="Состояние и управление памятью">
+      <div id="atlas-records" hidden></div>
+      <section class="overview">
+        <h2 class="panel-title">Состояние ядра</h2>
+        <div class="metrics" id="metrics"></div>
+      </section>
+      <details class="inspector-section" open>
+        <summary>Матрица активности записей</summary>
+        <div class="activity" id="activity"></div>
+        <p class="panel-note">Локальные записи за последние 7 дней</p>
+      </details>
+      <details class="inspector-section" open>
+        <summary>Уведомления</summary>
+        <p class="inspector-copy" id="notices" role="status">Загрузка записей…</p>
+      </details>
+      <details class="inspector-section" id="selection-section" open>
+        <summary>Выбранная запись</summary>
+        <div class="inspector-copy" id="record-details">Выберите запись на карте</div>
+      </details>
+      <details class="inspector-section" open>
+        <summary>Добавить запись</summary>
+        <form class="memory-form" id="record-form">
+          <input id="record-title" maxlength="160" placeholder="Название" aria-label="Название записи" required>
+          <select id="record-category" aria-label="Категория записи"></select>
+          <input id="record-folder" maxlength="120" placeholder="Папка (необязательно)" aria-label="Папка записи">
+          <button id="add-record" type="submit" disabled>Добавить</button>
+        </form>
+      </details>
+      <details class="inspector-section">
+        <summary>Связь записей</summary>
+        <form class="memory-form" id="link-form">
+          <select id="link-source" aria-label="Первая запись" required></select>
+          <select id="link-target" aria-label="Вторая запись" required></select>
+          <button id="add-link" type="submit" disabled>Связать</button>
+        </form>
+        <p class="panel-note">Связать можно две сохранённые записи.</p>
+      </details>
+    </aside>
+
+    <section class="panel chat" id="chat-panel" aria-labelledby="chat-title" hidden>
       <header class="chat-header">
-        <h2 id="chat-title">Чат</h2>
-        <button class="secondary" id="reset-chat" type="button" disabled>Новый чат</button>
+        <h2 id="chat-title">Чат Cloud.ru</h2>
+        <button id="reset-chat" type="button" disabled>Новый чат</button>
       </header>
+      <div class="connection">
+        <p class="status" id="connection-status" role="status">Загрузка настроек…</p>
+        <button id="connect-button" type="button" hidden>Подключить Cloud.ru</button>
+      </div>
       <div class="conversation">
         <div class="empty" id="empty-chat">
-          <strong>С чего начнём?</strong>
           <p>Подключите Cloud.ru в настройках, чтобы отправить первое сообщение.</p>
         </div>
         <ol class="messages" id="messages" aria-label="Сообщения" aria-live="polite"></ol>
@@ -35,21 +146,27 @@
         <p class="feedback" id="chat-feedback" role="status"></p>
         <div class="compose-controls">
           <textarea id="prompt" rows="2" maxlength="6000" placeholder="Напишите сообщение…" aria-label="Сообщение" required disabled></textarea>
-          <button class="primary" id="send" type="submit" disabled>Отправить</button>
+          <button class="primary" id="send" type="submit" aria-label="Отправить сообщение" disabled>↑</button>
         </div>
       </form>
     </section>
   </main>
+
+  <footer class="statusbar">
+    <span>LOCAL <b>/</b> SQLITE <b>/</b> SVG</span>
+    <span id="memory-status" role="status">Загрузка памяти…</span>
+  </footer>
+
   <dialog id="settings" aria-labelledby="settings-title">
     <form id="settings-form">
       <header class="dialog-header">
         <h2 id="settings-title">Настройки Cloud.ru</h2>
-        <button class="secondary" id="close-settings" type="button">Закрыть</button>
+        <button id="close-settings" type="button">Закрыть</button>
       </header>
       <label for="api-key">API-ключ Foundation Models</label>
       <input id="api-key" type="password" maxlength="4096" autocomplete="off" spellcheck="false" placeholder="Вставьте Key Secret">
-      <p class="hint" id="key-hint">Ключ хранится локально и защищён учётной записью Windows.</p>
-      <button class="secondary" id="load-models" type="button">Загрузить модели</button>
+      <p class="panel-note" id="key-hint">Ключ хранится локально и защищён учётной записью Windows.</p>
+      <button id="load-models" type="button">Загрузить модели</button>
       <label for="model">Модель</label>
       <select id="model" disabled><option value="">Загрузите список моделей</option></select>
       <p class="feedback" id="settings-feedback" role="status"></p>

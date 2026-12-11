@@ -2,6 +2,7 @@ import ctypes
 import json
 import os
 import sqlite3
+import time
 import webbrowser
 from contextlib import closing
 from ctypes import wintypes
@@ -19,6 +20,12 @@ ASSETS = {
     "/": ("index.html", "text/html"),
     "/style.css": ("style.css", "text/css"),
     "/app.js": ("app.js", "text/javascript"),
+    "/atlas.js": ("atlas.js", "text/javascript"),
+    "/favicon.svg": ("favicon.svg", "image/svg+xml"),
+}
+MEMORY_CATEGORIES = {
+    "Личность", "Знания", "Навыки", "Опыт", "Документы",
+    "Цели", "Эмоции", "Логика", "Воспоминания",
 }
 
 
@@ -76,6 +83,74 @@ def save_settings(secret, model):
                ON CONFLICT(id) DO UPDATE SET secret = excluded.secret, model = excluded.model""",
             (protected, model),
         )
+
+
+def prepare_memory(db):
+    db.row_factory = sqlite3.Row
+    db.execute("PRAGMA foreign_keys = ON")
+    db.executescript("""
+        CREATE TABLE IF NOT EXISTS memory_records (
+            id INTEGER PRIMARY KEY,
+            title TEXT NOT NULL,
+            category TEXT NOT NULL,
+            folder TEXT NOT NULL,
+            created INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS memory_links (
+            source INTEGER NOT NULL REFERENCES memory_records(id),
+            target INTEGER NOT NULL REFERENCES memory_records(id),
+            CHECK (source < target),
+            PRIMARY KEY (source, target)
+        );
+    """)
+
+
+def load_memory():
+    with closing(settings_db()) as db, db:
+        prepare_memory(db)
+        db.execute("BEGIN")
+        records = [dict(row) for row in db.execute("SELECT * FROM memory_records ORDER BY id DESC")]
+        links = [dict(row) for row in db.execute("SELECT * FROM memory_links ORDER BY source, target")]
+    return {"records": records, "links": links}
+
+
+def add_memory_record(body):
+    fields = {name: body.get(name, "") for name in ("title", "category", "folder")}
+    if any(not isinstance(value, str) or "\0" in value for value in fields.values()):
+        raise AppError(400, "Проверьте поля записи.")
+    record = {name: value.strip() for name, value in fields.items()}
+    if not 1 <= len(record["title"]) <= 160 or len(record["folder"]) > 120:
+        raise AppError(400, "Введите название до 160 символов и папку до 120 символов.")
+    if record["category"] not in MEMORY_CATEGORIES:
+        raise AppError(400, "Выберите категорию записи.")
+    record["created"] = int(time.time())
+    with closing(settings_db()) as db, db:
+        prepare_memory(db)
+        result = db.execute(
+            """INSERT INTO memory_records (title, category, folder, created)
+               VALUES (:title, :category, :folder, :created)""",
+            record,
+        )
+        record["id"] = result.lastrowid
+    return {"record": record}
+
+
+def add_memory_link(body):
+    ids = (body.get("source"), body.get("target"))
+    if any(type(value) is not int or not 1 <= value < 2**63 for value in ids) or ids[0] == ids[1]:
+        raise AppError(400, "Выберите две разные записи.")
+    source, target = sorted(ids)
+    with closing(settings_db()) as db, db:
+        prepare_memory(db)
+        try:
+            result = db.execute(
+                """INSERT INTO memory_links (source, target) VALUES (?, ?)
+                   ON CONFLICT(source, target) DO NOTHING""",
+                (source, target),
+            )
+        except sqlite3.IntegrityError as error:
+            raise AppError(400, "Обе записи должны существовать.") from error
+    return {"link": {"source": source, "target": target}, "added": result.rowcount == 1}
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -193,6 +268,8 @@ class Handler(BaseHTTPRequestHandler):
             elif self.path == "/api/settings":
                 settings = load_settings()
                 self.respond(200, {"model": settings[1] if settings else ""})
+            elif self.path == "/api/memory":
+                self.respond(200, load_memory())
             else:
                 raise AppError(404, "Страница не найдена.")
         except AppError as error:
@@ -206,7 +283,7 @@ class Handler(BaseHTTPRequestHandler):
             origin = f"http://{HOST}:{self.server.server_port}"
             if self.headers.get("Origin") != origin:
                 raise AppError(403, "Запрос доступен только из приложения.")
-            if self.path not in {"/api/models", "/api/settings", "/api/chat"}:
+            if self.path not in {"/api/models", "/api/settings", "/api/chat", "/api/memory", "/api/memory/links"}:
                 raise AppError(404, "Страница не найдена.")
             if self.headers.get_content_type() != "application/json":
                 raise AppError(415, "Ожидается запрос в формате JSON.")
@@ -216,6 +293,13 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(size))
             if not isinstance(body, dict):
                 raise AppError(400, "Неверный формат запроса.")
+            if self.path == "/api/memory":
+                self.respond(201, add_memory_record(body))
+                return
+            if self.path == "/api/memory/links":
+                link = add_memory_link(body)
+                self.respond(201 if link["added"] else 200, link)
+                return
             settings = load_settings()
             if self.path == "/api/chat":
                 self.respond(200, chat_reply(body, settings))
