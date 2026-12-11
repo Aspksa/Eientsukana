@@ -24,6 +24,8 @@
   const graph = ui("memory-graph");
   const world = ui("graph-world");
   const workspace = ui("workspace");
+  const inspector = ui("inspector");
+  const atlasPanelButton = ui("atlas-panel-button");
   const recordSection = ui("record-section");
   const recordHome = recordSection.parentElement;
   const dateFormat = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long", year: "numeric" });
@@ -32,12 +34,14 @@
   const loaded = { records: [], links: [] };
   const zoom = { scale: 1, x: 0, y: 0 };
   let mode = "dashboard";
+  let atlasPortrait = false;
   let filter = "";
   let selection = null;
   let recordsReady = false;
   let calendarDate = new Date();
   let selectedDate = new Date();
   let pointer = null;
+  let pinch = null;
   let positions = new Map();
   let relationLayer;
 
@@ -109,17 +113,14 @@
     return group;
   }
 
-  function drawOrbits(atlas) {
-    const origin = { x: 0, y: 0 };
-    const radii = atlas ? [78, 124, 234, 326, 365] : [132, 212, 337];
-    for (const radius of radii) {
-      dot(world, origin, radius, { fill: "none", stroke: "#7597a2", opacity: atlas ? .17 : .12 });
+  function drawDashboardOrbits() {
+    for (const radius of [132, 212, 337]) {
+      dot(world, { x: 0, y: 0 }, radius, { fill: "none", stroke: "#7597a2", opacity: .12 });
     }
-    const marks = svg("g", { opacity: atlas ? .34 : .28, "aria-hidden": "true" }, world);
+    const marks = svg("g", { opacity: .28, "aria-hidden": "true" }, world);
     for (let index = 0; index < 108; index += 1) {
       const angle = index * tau / 108;
-      const radius = atlas ? 365 : 337;
-      line(marks, polar(angle, radius + 1), polar(angle, radius + (index % 9 === 0 ? 8 : 4)), "#456a76");
+      line(marks, polar(angle, 338), polar(angle, index % 9 === 0 ? 345 : 341), "#456a76");
     }
   }
 
@@ -132,27 +133,15 @@
     "M-4 0h8M0-4a4 4 0 1 1 0 8 4 4 0 1 1 0-8",
   ];
 
-  function drawOuterNodes(group, category, angle, count, atlas) {
-    const slots = atlas ? 10 : 3;
-    for (let index = 0; index < slots; index += 1) {
-      const offset = (index - (slots - 1) / 2) * (atlas ? .053 : .224);
-      const radius = atlas ? 330 + (index % 3) * 13 + Math.cos(index + angle) * 4 : 337;
-      const point = polar(angle + offset, radius);
-      const icon = svg("g", { transform: "translate(" + point.x + " " + point.y + ")" }, group);
-      dot(icon, { x: 0, y: 0 }, atlas ? 8 : 24, {
-        fill: atlas ? "#0e2029" : "#101e29", stroke: category.color,
-        "stroke-opacity": atlas ? .43 : .15,
-      });
-      if (!atlas && index === 1) {
-        text(icon, count, 0, 3.5, "#a2b7c1", 12);
-      } else {
-        svg("path", {
-          d: glyphs[index % glyphs.length], fill: "none", stroke: category.color,
-          "stroke-opacity": atlas ? .65 : .45, "stroke-width": atlas ? 1 : 1.5,
-          transform: atlas ? "" : "scale(1.2)",
-        }, icon);
-      }
-    }
+  function drawGlyph(parent, point, index, color, size, atlas) {
+    const icon = svg("g", { transform: "translate(" + point.x + " " + point.y + ")" }, parent);
+    dot(icon, { x: 0, y: 0 }, size, {
+      fill: "#101e29", stroke: color, "stroke-opacity": atlas ? .55 : .18,
+    });
+    svg("path", {
+      d: glyphs[index % glyphs.length], fill: "none", stroke: color,
+      "stroke-opacity": atlas ? .76 : .48, "stroke-width": atlas ? 1 : 1.4,
+    }, icon);
   }
 
   function drawRecord(group, record, point, color, radius, opacity) {
@@ -167,50 +156,169 @@
     dot(item, point, radius, { fill: color, opacity, "pointer-events": "none" });
   }
 
-  function drawCluster(parent, category, index, records, atlas) {
-    const angle = -Math.PI / 2 + index * tau / categories.length;
-    const { name, color } = category;
-    const hub = polar(angle, atlas ? 218 : 141);
-    const rand = randomGenerator(2011 + index * 2963);
-    const group = svg("g", { "data-category": name, class: "graph-category" }, parent);
-    drawOuterNodes(group, category, angle, records.length, atlas);
-    const hubControl = graphControl(
-      group, name + ", записей: " + records.length, () => toggleCategory(name),
+  function categoryControl(group, name, count) {
+    return graphControl(
+      group, name + ", записей: " + count, () => toggleCategory(name),
       { "data-filter": name, "aria-pressed": String(filter === name) },
     );
-    if (!atlas) {
-      line(group, polar(angle, 44), hub, color, { opacity: .31 });
-      line(group, polar(angle, 48), polar(angle, 132), color, {
-        class: "graph-signal", opacity: .68, "stroke-width": 2, "stroke-dashoffset": index * 17,
-      });
-      dot(hubControl, hub, 18, { fill: color, "fill-opacity": .13, stroke: color, "stroke-opacity": .40, class: "focus-ring" });
-      dot(hubControl, hub, 10.4, { fill: color, opacity: .88 });
-      dot(hubControl, hub, 6, { fill: "#ebfff5", opacity: .31 });
-    } else {
-      dot(hubControl, hub, 8, { fill: "#10232b", stroke: color, class: "focus-ring" });
-      dot(hubControl, hub, 3, { fill: color });
+  }
+
+  function visibleRecords(records, category) {
+    const limit = 100;
+    const visible = records.slice(0, limit);
+    if (selection?.category === category && !visible.some((row) => row.id === selection.id)) {
+      visible[limit - 1] = selection;
     }
-    const label = polar(angle, atlas ? 258 : 187);
-    text(hubControl, name.toUpperCase(), label.x, label.y + 3, color, atlas ? 10.5 : 10);
-    if (atlas) {
-      line(group, polar(angle, 79), polar(angle, 326), color, { opacity: .10 });
-    }
-    const visible = records.slice(0, 100);
-    if (selection?.category === name && !visible.some((row) => row.id === selection.id)) {
-      visible[visible.length - 1] = selection;
-    }
-    visible.forEach((record, row) => {
-      const scatter = atlas
-        ? (row % 7 - 3) * .056 + Math.sin(Math.floor(row / 7) * .41 + index) * .06
-        : (rand() - .5) * .56;
-      const radius = atlas
-        ? 132 + Math.floor(row / 7) * Math.min(10, 73 / Math.max(1, Math.ceil(visible.length / 7) - 1))
-        : 157 + rand() * 114 + Math.sin(index * 3) * 11;
+    return visible;
+  }
+
+  function drawDashboardCluster(parent, category, index, records) {
+    const angle = -Math.PI / 2 + index * tau / categories.length;
+    const { name, color } = category;
+    const hub = polar(angle, 141);
+    const rand = randomGenerator(2011 + index * 2963);
+    const group = svg("g", { "data-category": name, class: "graph-category" }, parent);
+    drawGlyph(group, polar(angle - .224, 337), 0, color, 24, false);
+    drawGlyph(group, polar(angle + .224, 337), 2, color, 24, false);
+    const counter = polar(angle, 337);
+    dot(group, counter, 24, { fill: "#101e29", stroke: color, "stroke-opacity": .18 });
+    text(group, records.length, counter.x, counter.y + 3.5, "#a2b7c1", 12);
+
+    const hubControl = categoryControl(group, name, records.length);
+    line(group, polar(angle, 44), hub, color, { opacity: .31 });
+    line(group, polar(angle, 48), polar(angle, 132), color, {
+      class: "graph-signal", opacity: .68, "stroke-width": 2, "stroke-dashoffset": index * 17,
+    });
+    dot(hubControl, hub, 18, { fill: color, "fill-opacity": .13, stroke: color, "stroke-opacity": .40, class: "focus-ring" });
+    dot(hubControl, hub, 10.4, { fill: color, opacity: .88 });
+    dot(hubControl, hub, 6, { fill: "#ebfff5", opacity: .31 });
+    const label = polar(angle, 187);
+    text(hubControl, name.toUpperCase(), label.x, label.y + 3, color, 10);
+
+    visibleRecords(records, name).forEach((record, row) => {
+      const scatter = (rand() - .5) * .56;
+      const radius = 157 + rand() * 114 + Math.sin(index * 3) * 11;
       const point = polar(angle + scatter, radius);
-      if (!atlas && row % 2 === 0) line(group, hub, point, color, { opacity: .12 });
+      if (row % 2 === 0) line(group, hub, point, color, { opacity: .12 });
       const bright = Boolean(record.created) || row % 8 === 0;
       drawRecord(group, record, point, color, bright ? 2.7 : 1.6, bright ? .93 : .36 + rand() * .28);
     });
+  }
+
+  function railStretch() {
+    return atlasPortrait ? { x: 1, y: 1.34 } : { x: 1.38, y: 1 };
+  }
+
+  function railPoint(angle, radius) {
+    const point = polar(angle, radius);
+    const stretch = railStretch();
+    return { x: point.x * stretch.x, y: point.y * stretch.y };
+  }
+
+  function arc(parent, radius, from, to, attrs, onRail = false) {
+    const point = onRail ? railPoint : polar;
+    const start = point(from, radius);
+    const end = point(to, radius);
+    const size = onRail ? railStretch() : { x: 1, y: 1 };
+    const largeArc = Number(to - from > Math.PI);
+    const d = "M " + start.x + " " + start.y + " A " + radius * size.x + " " + radius * size.y
+      + " 0 " + largeArc + " 1 " + end.x + " " + end.y;
+    svg("path", { d, fill: "none", ...attrs }, parent);
+  }
+
+  function drawAtlasField() {
+    const field = svg("g", { class: "graph-field", "aria-hidden": "true" }, world);
+    const stretch = railStretch();
+    for (const radius of [307, 339, 368]) {
+      svg("ellipse", {
+        cx: 0, cy: 0, rx: radius * stretch.x, ry: radius * stretch.y,
+        fill: "none", stroke: "#617f94", opacity: radius === 368 ? .33 : .14,
+      }, field);
+    }
+    for (const radius of [88, 112]) {
+      dot(field, { x: 0, y: 0 }, radius, { fill: "none", stroke: "#7fa7b4", opacity: .19 });
+    }
+    const rand = randomGenerator(90);
+    for (let index = 0; index < 160; index += 1) {
+      const step = index * tau / 160;
+      line(field, railPoint(step, 369), railPoint(step, index % 10 === 0 ? 376 : 372), "#63889e", { opacity: .42 });
+      if (index % 2 === 0) {
+        const spot = railPoint(step + rand() * .3, 224 + rand() * 115);
+        dot(field, spot, .6 + rand() * 1.1, { fill: "#6ac9c9", opacity: .13 + rand() * .35 });
+      }
+    }
+  }
+
+  const sectorLayout = [
+    { weight: 1.32, inner: 126, depth: 91 },
+    { weight: .94, inner: 154, depth: 52 },
+    { weight: 1.04, inner: 134, depth: 76 },
+    { weight: .92, inner: 167, depth: 48 },
+    { weight: 1.13, inner: 143, depth: 68 },
+    { weight: .96, inner: 155, depth: 58 },
+    { weight: 1.06, inner: 130, depth: 92 },
+    { weight: .91, inner: 159, depth: 54 },
+    { weight: 1.20, inner: 139, depth: 79 },
+  ];
+  const totalSectorWeight = sectorLayout.reduce((sum, sector) => sum + sector.weight, 0);
+
+  function drawAtlasCluster(parent, category, index, records, angle, sweep) {
+    const { name, color } = category;
+    const { inner, depth } = sectorLayout[index];
+    const rand = randomGenerator(6673 + index * 1511);
+    const group = svg("g", { "data-category": name, class: "graph-category" }, parent);
+    const drawing = svg("g", { class: "graph-orbit", "aria-hidden": "true" }, group);
+    const bounds = [angle - sweep * .43, angle + sweep * .43];
+    for (const radius of [inner - 7, inner + depth + 6]) {
+      arc(drawing, radius, ...bounds, { stroke: color, opacity: .25 });
+    }
+
+    const startRail = angle - sweep * .41;
+    const endRail = angle + sweep * .41;
+    arc(drawing, 339, startRail, endRail, { stroke: color, opacity: .29 }, true);
+    arc(drawing, 339, startRail, endRail, { stroke: color, opacity: .86, class: "graph-route" }, true);
+    const glyphCount = Math.max(5, Math.round(14 * sweep));
+    for (let slot = 0; slot < glyphCount; slot += 1) {
+      const phase = slot / (glyphCount - 1);
+      const slotAngle = startRail + (endRail - startRail) * phase;
+      const railRadius = 339 + 11 * Math.sin(phase * Math.PI) + (slot % 3 - 1) * 9;
+      const target = railPoint(slotAngle, railRadius);
+      const origin = polar(angle + (phase - .5) * sweep * .68, inner + depth + 9);
+      if (slot % 2 === 0) line(drawing, origin, target, color, { opacity: .12 });
+      drawGlyph(drawing, target, slot + index, color, slot % 5 === 0 ? 10 : 7.5, true);
+    }
+
+    const visible = visibleRecords(records, name);
+    const columns = Math.max(5, Math.round(sweep * 16));
+    const tracks = Math.max(4 + Math.round(depth / 30), Math.ceil(visible.length / columns));
+    const slots = tracks * columns;
+    for (let track = 0; track < tracks; track += 1) {
+      const radius = inner + track * depth / Math.max(1, tracks - 1);
+      const offset = (track % 2 ? .16 : -.16) * sweep / columns;
+      for (let column = 0; column < columns; column += 1) {
+        const slot = track * columns + column;
+        const previous = Math.floor(slot * visible.length / slots);
+        const next = Math.floor((slot + 1) * visible.length / slots);
+        const record = next === previous ? null : visible[previous];
+        const point = polar(bounds[0] + (column + .5) / columns * (bounds[1] - bounds[0]) + offset, radius);
+        if (!record) {
+          dot(drawing, point, 1.15, { fill: color, opacity: .26 });
+          continue;
+        }
+        const accent = record.created || rand() < .15;
+        if (accent) dot(drawing, point, 4.5, { fill: color, "fill-opacity": .08, stroke: color, "stroke-opacity": .20 });
+        drawRecord(group, record, point, color, accent ? 2.7 : 1.65, accent ? .97 : .42 + rand() * .34);
+      }
+    }
+
+    const label = polar(angle, 252);
+    const labelWidth = Math.max(77, name.length * 7.1 + 16);
+    const control = categoryControl(group, name, records.length);
+    svg("rect", {
+      x: label.x - labelWidth / 2, y: label.y - 11, width: labelWidth, height: 23, rx: 5,
+      fill: "#0a1922", stroke: color, "stroke-opacity": .46, class: "focus-ring",
+    }, control);
+    text(control, name.toUpperCase(), label.x, label.y + 3.4, color, 11);
   }
 
   function drawCenter(atlas) {
@@ -218,13 +326,18 @@
     const center = graphControl(world, atlas ? "Вернуться в командный центр" : "Открыть атлас памяти",
       () => setMode(atlas ? "dashboard" : "atlas"));
     if (atlas) {
-      dot(center, zero, 47, { fill: "#09151e", stroke: "#51cbb7", "stroke-width": 1.6, class: "focus-ring" });
-      dot(center, zero, 42, { fill: "none", stroke: "#214d4d" });
+      dot(center, zero, 88, { fill: "url(#core-glow)" });
+      dot(center, zero, 57, { fill: "#0a1921", stroke: "#54d2bc", "stroke-width": 1.65, class: "focus-ring" });
+      dot(center, zero, 47, { fill: "none", stroke: "#37766f", "stroke-dasharray": "4 6" });
+      for (let index = 0; index < 4; index += 1) {
+        const angle = Math.PI / 4 + index * Math.PI / 2;
+        line(center, polar(angle, 53), polar(angle, 64), "#70d7c7", { "stroke-width": 1.4 });
+      }
       svg("use", {
-        href: "#core-mark", x: -18, y: -18, width: 36, height: 36,
+        href: "#core-mark", x: -23, y: -23, width: 46, height: 46,
         fill: "none", stroke: "#c5e9e9",
       }, center);
-      text(center, "ЯДРО ЛИЧНОСТИ", 0, 65, "#b0c7ca", 10);
+      text(center, "ЯДРО ЛИЧНОСТИ", 0, 77, "#a9e3dc", 10.6);
       return;
     }
     dot(center, zero, 87, { fill: "url(#core-glow)" });
@@ -244,12 +357,21 @@
     world.replaceChildren();
     positions = new Map();
     const atlas = mode === "atlas";
-    drawOrbits(atlas);
+    if (atlas) drawAtlasField();
+    else drawDashboardOrbits();
     relationLayer = svg("g", { "aria-hidden": "true" }, world);
     const groups = svg("g", {}, world);
     const records = allRecords();
+    let startAngle = -1.9;
     categories.forEach((category, index) => {
-      drawCluster(groups, category, index, records.filter((row) => row.category === category.name), atlas);
+      const matching = records.filter((row) => row.category === category.name);
+      if (atlas) {
+        const sweep = sectorLayout[index].weight / totalSectorWeight * tau;
+        drawAtlasCluster(groups, category, index, matching, startAngle + sweep / 2, sweep);
+        startAngle += sweep;
+      } else {
+        drawDashboardCluster(groups, category, index, matching);
+      }
     });
     drawCenter(atlas);
     updateGraphSelection();
@@ -275,7 +397,7 @@
       const b = positions.get(target);
       if (!a || !b) continue;
       const active = source === selection?.id || target === selection?.id;
-      line(relationLayer, a, b, "#5ed7c6", { opacity: active ? .8 : .24, "stroke-width": active ? 2 : 1 });
+      line(relationLayer, a, b, "#5ed7c6", { opacity: active ? .9 : .27, "stroke-width": active ? 2 : 1 });
     }
   }
 
@@ -313,6 +435,9 @@
 
   function selectRecord(record) {
     selection = record;
+    if (mode === "atlas" && !document.body.classList.contains("presentation")) {
+      showAtlasPanel(true);
+    }
     for (const button of ui("record-list").children) {
       if (button.matches("button")) button.setAttribute("aria-pressed", String(button.dataset.record === String(record.id)));
     }
@@ -448,6 +573,29 @@
     return new DOMPoint(event.clientX, event.clientY).matrixTransform(graph.getScreenCTM().inverse());
   }
 
+  function fitGraph() {
+    if (mode !== "atlas") {
+      graph.setAttribute("viewBox", "-400 -400 800 800");
+      return false;
+    }
+    const { width, height } = graph.getBoundingClientRect();
+    if (!width || !height) return false;
+    const portrait = width < height * .92;
+    const scale = portrait ? Math.max(width / 620, height / 1120) : Math.min(height / 770, width / 1060);
+    graph.setAttribute("viewBox", [-width / scale / 2, -height / scale / 2, width / scale, height / scale].join(" "));
+    const changed = atlasPortrait !== portrait;
+    atlasPortrait = portrait;
+    return changed;
+  }
+
+  function showAtlasPanel(show) {
+    const atlas = mode === "atlas";
+    atlasPanelButton.hidden = !atlas;
+    atlasPanelButton.setAttribute("aria-expanded", String(atlas && show));
+    ui("atlas-panel-close").hidden = !atlas;
+    inspector.hidden = mode === "chat" || (atlas && !show);
+  }
+
   function setPresentation(value) {
     document.body.classList.toggle("presentation", value);
     const button = ui("presentation-button");
@@ -465,17 +613,21 @@
     ui("dashboard-button").setAttribute("aria-pressed", String(mode === "dashboard"));
     ui("atlas-button").setAttribute("aria-pressed", String(atlas));
     ui("chat-button").setAttribute("aria-pressed", String(chat));
-    ui("inspector").hidden = chat;
     ui("chat-panel").hidden = !chat;
     const atlasRecords = ui("atlas-records");
     if (atlas) atlasRecords.append(recordSection);
     else recordHome.insertBefore(recordSection, recordHome.querySelector(".chronicle"));
     atlasRecords.hidden = !atlas;
-    if (changed) ui("inspector").scrollTop = 0;
+    if (changed) inspector.scrollTop = 0;
+    showAtlasPanel(atlas && !changed && !inspector.hidden);
     ui("zoom-tools").hidden = !atlas;
-    ui("stage-subtitle").textContent = atlas ? "Детальная карта памяти" : "Когнитивное ядро";
-    ui("graph-hint").textContent = atlas ? "Колесо — масштаб · Перетаскивание — обзор" : "Нажмите на ядро, чтобы открыть атлас";
+    ui("stage-subtitle").textContent = atlas ? "Орбитальная карта памяти" : "Когнитивное ядро";
+    const touch = window.matchMedia("(pointer: coarse)").matches;
+    ui("graph-hint").textContent = atlas
+      ? (touch ? "Два пальца — масштаб · Перетаскивание — обзор" : "Колесо — масштаб · Перетаскивание — обзор")
+      : "Нажмите на ядро, чтобы открыть атлас";
     resetCamera();
+    fitGraph();
     drawGraph();
     if (focusPanel) {
       if (!ui("prompt").disabled) ui("prompt").focus({ preventScroll: true });
@@ -486,14 +638,28 @@
   ui("dashboard-button").addEventListener("click", () => setMode("dashboard"));
   ui("atlas-button").addEventListener("click", () => setMode("atlas"));
   ui("chat-button").addEventListener("click", () => setMode("chat", true));
+  atlasPanelButton.addEventListener("click", () => {
+    const show = inspector.hidden;
+    showAtlasPanel(show);
+    if (show) ui("record-search").focus({ preventScroll: true });
+  });
+  ui("atlas-panel-close").addEventListener("click", () => {
+    showAtlasPanel(false);
+    atlasPanelButton.focus();
+  });
   ui("presentation-button").addEventListener("click", () => {
     const show = !document.body.classList.contains("presentation");
     if (show && mode === "chat") setMode("dashboard");
     setPresentation(show);
   });
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && !ui("settings").open) setPresentation(false);
+    if (event.key !== "Escape" || ui("settings").open) return;
+    if (document.body.classList.contains("presentation")) setPresentation(false);
+    else if (mode === "atlas" && !inspector.hidden) ui("atlas-panel-close").click();
   });
+  new ResizeObserver(() => {
+    if (fitGraph()) drawGraph();
+  }).observe(graph);
   ui("record-search").addEventListener("input", showRecords);
   ui("zoom-in").addEventListener("click", () => zoomAt(1.25));
   ui("zoom-out").addEventListener("click", () => zoomAt(.8));
@@ -510,7 +676,7 @@
     graph.classList.add("is-panning");
   });
   graph.addEventListener("pointermove", (event) => {
-    if (!pointer || !graph.hasPointerCapture(event.pointerId)) return;
+    if (pinch || !pointer || !graph.hasPointerCapture(event.pointerId)) return;
     const next = graphPoint(event);
     zoom.x += next.x - pointer.x;
     zoom.y += next.y - pointer.y;
@@ -521,6 +687,31 @@
     pointer = null;
     graph.classList.remove("is-panning");
   });
+  function touchFrame(touches) {
+    const [a, b] = [touches[0], touches[1]];
+    return {
+      center: graphPoint({ clientX: (a.clientX + b.clientX) / 2, clientY: (a.clientY + b.clientY) / 2 }),
+      distance: Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)),
+    };
+  }
+  graph.addEventListener("touchstart", (event) => {
+    if (mode !== "atlas" || event.touches.length !== 2) return;
+    event.preventDefault();
+    pinch = touchFrame(event.touches);
+    pointer = null;
+  }, { passive: false });
+  graph.addEventListener("touchmove", (event) => {
+    if (!pinch || event.touches.length !== 2) return;
+    event.preventDefault();
+    const frame = touchFrame(event.touches);
+    zoom.x += frame.center.x - pinch.center.x;
+    zoom.y += frame.center.y - pinch.center.y;
+    zoomAt(frame.distance / pinch.distance, frame.center);
+    pinch = frame;
+  }, { passive: false });
+  for (const name of ["touchend", "touchcancel"]) {
+    graph.addEventListener(name, () => { pinch = null; });
+  }
 
   for (const [id, delta] of [["previous-month", -1], ["next-month", 1]]) {
     ui(id).addEventListener("click", () => {
