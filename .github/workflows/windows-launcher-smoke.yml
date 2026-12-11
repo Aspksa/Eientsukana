@@ -1,0 +1,63 @@
+name: Windows launcher smoke test
+on:
+  push:
+    branches: [codex/eientsukana-single-launcher]
+permissions:
+  contents: read
+jobs:
+  launcher:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - name: Check both launcher entry points
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $project = Join-Path $env:RUNNER_TEMP 'Eientsukana folder !'
+          git clone --quiet --single-branch --branch codex/eientsukana-single-launcher https://github.com/Aspksa/Eientsukana.git $project
+          if ($LASTEXITCODE -ne 0) { throw 'Clone failed' }
+          if ((git -C $project rev-parse HEAD) -ne $env:GITHUB_SHA) { throw 'Unexpected revision' }
+          if (@(git -C $project ls-files '*.bat').Count -ne 1) { throw 'Expected one BAT' }
+
+          $bat = Join-Path $project 'Eientsukana.bat'
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'EientsukanaProfile'
+          Push-Location $env:RUNNER_TEMP
+          try {
+            $console = @('PRAGMA user_version;', '.quit') | & $bat /sqlite | Out-String
+            if ($LASTEXITCODE -ne 0 -or $console -notmatch 'SQLite version') { throw "SQLite console failed: $console" }
+            Remove-Item -LiteralPath (Join-Path $project 'Eientsukana.db')
+            $console = @('PRAGMA user_version;', '.quit') | & $bat /sqlite | Out-String
+            if ($LASTEXITCODE -ne 0 -or $console -notmatch 'SQLite version' -or
+                -not (Test-Path -LiteralPath (Join-Path $project 'Eientsukana.db'))) { throw 'SQLite initialization failed' }
+          } finally {
+            Pop-Location
+          }
+
+          $stdout = Join-Path $env:RUNNER_TEMP 'eientsukana.out'
+          $stderr = Join-Path $env:RUNNER_TEMP 'eientsukana.err'
+          $process = Start-Process -FilePath $env:ComSpec -ArgumentList '/d','/c','Eientsukana.bat' -WorkingDirectory $project -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
+          try {
+            $base = 'http://127.0.0.1:8765'
+            $started = $false
+            for ($attempt = 0; $attempt -lt 30; $attempt++) {
+              try {
+                $null = Invoke-RestMethod "$base/api/settings" -TimeoutSec 2
+                $started = $true
+                break
+              } catch {
+                if ($process.HasExited) { break }
+                Start-Sleep -Seconds 1
+              }
+            }
+            if (-not $started) { throw 'Web launcher did not start' }
+            foreach ($path in @('/', '/style.css', '/app.js', '/atlas.js', '/api/memory')) {
+              $response = Invoke-WebRequest "$base$path" -TimeoutSec 3
+              if ($response.StatusCode -ne 200) { throw "Unexpected response at $path" }
+            }
+            $note = '{"title":"Windows launcher smoke test","category":"\u0417\u043d\u0430\u043d\u0438\u044f"}'
+            $reply = Invoke-RestMethod "$base/api/memory" -Method Post -ContentType 'application/json' -Headers @{Origin=$base} -Body $note -TimeoutSec 3
+            if ($reply.record.title -ne 'Windows launcher smoke test') { throw 'SQLite memory write failed' }
+          } finally {
+            Get-Content $stdout,$stderr -ErrorAction SilentlyContinue
+            if (-not $process.HasExited) { taskkill /f /t /pid $process.Id | Out-Null }
+          }
