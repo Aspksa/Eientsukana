@@ -1,0 +1,82 @@
+name: VK local storage on Windows
+on:
+  push:
+    branches: [codex/eientsukana-vk-group-list]
+permissions:
+  contents: read
+jobs:
+  storage:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify DPAPI, SQLite, and existing profile migration
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $project = Join-Path $env:RUNNER_TEMP 'Eientsukana VK storage'
+          git clone --quiet --single-branch --branch codex/eientsukana-vk-group-list https://github.com/Aspksa/Eientsukana.git $project
+          if ($LASTEXITCODE -ne 0) { throw 'Clone failed' }
+          Set-Location $project
+          if ((git rev-parse HEAD) -ne $env:GITHUB_SHA) { throw 'Unexpected revision' }
+          $env:PYTHONPATH = Join-Path $project 'web'
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'VK storage test profile'
+          @'
+          import json
+          import subprocess
+          import sys
+          from contextlib import closing
+          from pathlib import Path
+          import server
+          import vk
+
+          legacy = {}
+          previous = "7912ad0ab4909de43a6d0e2bf183f730980fdabc"
+          exec(subprocess.check_output(["git", "show", previous + ":web/vk.py"]).decode("utf-8"), legacy)
+          first = b"vk-test-windows-first-key"
+          second = b"vk-test-windows-second-key"
+          encrypted = server.windows_secret(first, encrypt=True)
+          assert encrypted != first and first not in encrypted
+          assert server.windows_secret(encrypted, encrypt=False) == first
+          with closing(server.settings_db()) as db, db:
+              legacy["prepare"](db)
+              db.execute(
+                  "UPDATE vk_community SET token=?, group_id=123, mode='read', draft='Legacy draft', snapshot=? WHERE slug='aspksqlive'",
+                  (encrypted, json.dumps({"checked": 123, "name": "Legacy group"})),
+              )
+
+          def fixture(method, token, **params):
+              assert token == second.decode("ascii")
+              if method == "groups.getById":
+                  assert params["group_id"] == "second_group"
+                  return {"groups": [{"id": 789, "name": "Second group"}]}
+              if method == "wall.get":
+                  return {"items": []}
+              raise AssertionError(method)
+
+          vk.vk_request = fixture
+          with closing(server.settings_db()) as db:
+              vk.prepare(db)
+              assert vk.state(db)["draft"] == "Legacy draft"
+              assert vk.lookup(db, "aspksqlive")["token"] == encrypted
+              vk.add_group(db, "https://vk.ru/second_group")
+              vk.configure(db, "second_group", {"token": second.decode("ascii"), "mode": "read"}, server.windows_secret)
+              database = Path(db.execute("PRAGMA database_list").fetchone()[2])
+              assert first not in database.read_bytes() and second not in database.read_bytes()
+
+          subprocess.run([sys.executable, "-c", """
+          from contextlib import closing
+          from server import settings_db, windows_secret
+          import vk
+          with closing(settings_db()) as db:
+              vk.prepare(db)
+              assert vk.credentials(vk.lookup(db, 'aspksqlive'), windows_secret) == 'vk-test-windows-first-key'
+              assert vk.credentials(vk.lookup(db, 'second_group'), windows_secret) == 'vk-test-windows-second-key'
+              state = vk.state(db, 'second_group')
+              assert len(state['groups']) == 2 and 'token' not in state
+              vk.disconnect(db, 'second_group')
+              assert vk.lookup(db, 'second_group')['token'] is None
+              assert vk.credentials(vk.lookup(db, 'aspksqlive'), windows_secret) == 'vk-test-windows-first-key'
+          """], check=True)
+          print("DPAPI round trip, legacy migration and per-group credentials passed on Windows.")
+          '@ | python.exe -
+          if ($LASTEXITCODE -ne 0) { throw 'DPAPI or migration check failed' }
