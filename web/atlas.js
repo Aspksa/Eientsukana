@@ -30,16 +30,14 @@
   const vkOrbitToggle = ui("atlas-vk-toggle");
   const vkOrbitKey = ui("vk-orbit-key");
   const vkOrbitRadius = 398;
-  const recordSection = ui("record-section");
-  const recordHome = recordSection.parentElement;
-  const stackedScreen = window.matchMedia("(max-width: 900px)");
   const touchPointer = window.matchMedia("(pointer: coarse)");
   const dateFormat = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long", year: "numeric" });
   const monthFormat = new Intl.DateTimeFormat("ru-RU", { month: "long", year: "numeric" });
   const timeFormat = new Intl.DateTimeFormat("ru-RU", { timeStyle: "medium", hour12: false });
   const loaded = { records: [], links: [] };
   const zoom = { scale: 1, x: 0, y: 0 };
-  let mode = "dashboard";
+  let graphView = "atlas";
+  let presentationScroll = 0;
   let vkGroups = [];
   let vkOrbitVisible = true;
   let vkReceiving = "";
@@ -215,7 +213,7 @@
   }
 
   function railStretch(portrait = atlasPortrait) {
-    return portrait ? { x: 1, y: 1.61 } : { x: 1.38, y: 1 };
+    return portrait ? { x: 1, y: 1.47 } : { x: 1.38, y: 1 };
   }
 
   function railPoint(angle, radius) {
@@ -334,8 +332,8 @@
 
   function drawCenter(atlas) {
     const zero = { x: 0, y: 0 };
-    const center = graphControl(world, atlas ? "Вернуться в командный центр" : "Открыть атлас памяти",
-      () => setMode(atlas ? "dashboard" : "atlas"));
+    const center = graphControl(world, atlas ? "Показать компактное ядро" : "Открыть атлас памяти",
+      () => setGraphView(atlas ? "core" : "atlas"));
     if (atlas) {
       dot(center, zero, 88, { fill: "url(#core-glow)" });
       dot(center, zero, 57, { fill: "#0a1921", stroke: "#54d2bc", "stroke-width": 1.65, class: "focus-ring" });
@@ -367,7 +365,7 @@
   function drawGraph() {
     world.replaceChildren();
     positions = new Map();
-    const atlas = mode === "atlas";
+    const atlas = graphView === "atlas";
     if (atlas) drawAtlasField();
     else drawDashboardOrbits();
     relationLayer = svg("g", { "aria-hidden": "true" }, world);
@@ -393,7 +391,7 @@
   function drawVkOrbit() {
     const focused = document.activeElement?.dataset?.vkSource;
     ui("graph-vk-orbit")?.remove();
-    if (mode !== "atlas" || !vkOrbitVisible || !vkGroups.length) return;
+    if (graphView !== "atlas" || !vkOrbitVisible || !vkGroups.length) return;
     const orbit = svg("g", { id: "graph-vk-orbit", role: "group", "aria-label": "Источники ВКонтакте" }, world);
     const track = railStretch();
     svg("ellipse", {
@@ -429,8 +427,8 @@
   }
 
   function updateVkVisuals() {
-    vkSummary.hidden = mode !== "dashboard" || !vkGroups.length;
-    vkOrbitToggle.hidden = mode !== "atlas" || !vkGroups.length;
+    vkSummary.hidden = !vkGroups.length;
+    vkOrbitToggle.hidden = graphView !== "atlas" || !vkGroups.length;
     vkOrbitKey.hidden = vkOrbitToggle.hidden || !vkOrbitVisible;
     vkOrbitToggle.setAttribute("aria-pressed", String(vkOrbitVisible));
     const connected = vkGroups.filter((group) => group.mode && !group.connectionError).length;
@@ -523,12 +521,10 @@
       updateGraphSelection();
     }
     if (reveal && !document.body.classList.contains("presentation")) {
-      if (mode === "atlas") {
-        showAtlasPanel(true);
-        inspector.scrollTop = 0;
-      } else if (mode === "dashboard" && stackedScreen.matches) {
-        section.scrollIntoView({ block: "center" });
-      }
+      showAtlasPanel(true);
+      inspector.scrollTop = 0;
+      section.querySelector("summary").focus({ preventScroll: true });
+      inspector.scrollIntoView({ block: "nearest" });
     }
   }
 
@@ -648,7 +644,7 @@
   }
 
   function fitGraph() {
-    if (mode !== "atlas") {
+    if (graphView !== "atlas") {
       graph.setAttribute("viewBox", "-400 -400 800 800");
       return false;
     }
@@ -665,68 +661,61 @@
   }
 
   function showAtlasPanel(show) {
-    const atlas = mode === "atlas";
-    atlasPanelButton.hidden = !atlas;
-    atlasPanelButton.setAttribute("aria-expanded", String(atlas && show));
-    ui("atlas-panel-close").hidden = !atlas;
-    inspector.hidden = mode === "vk" || mode === "chat" || (atlas && !show);
+    atlasPanelButton.setAttribute("aria-expanded", String(show));
+    inspector.hidden = !show;
   }
 
   function setPresentation(value) {
+    if (document.body.classList.contains("presentation") === value) return;
+    if (value) presentationScroll = window.scrollY;
     document.body.classList.toggle("presentation", value);
     const button = ui("presentation-button");
     button.setAttribute("aria-pressed", String(value));
     button.textContent = value ? "Выйти из презентации" : "Презентация";
+    updateGraphHint();
+    window.scrollTo({ top: value ? 0 : presentationScroll });
   }
 
-  function setMode(value, focusPanel = false) {
-    const changed = mode !== value;
-    mode = value;
-    const atlas = mode === "atlas";
-    const chat = mode === "chat";
-    const community = mode === "vk";
-    if (chat || community) setPresentation(false);
-    workspace.dataset.mode = mode;
-    ui("dashboard-button").setAttribute("aria-pressed", String(mode === "dashboard"));
-    ui("atlas-button").setAttribute("aria-pressed", String(atlas));
-    ui("chat-button").setAttribute("aria-pressed", String(chat));
-    ui("vk-button").setAttribute("aria-pressed", String(community));
-    ui("chat-panel").hidden = !chat;
-    ui("vk-panel").hidden = !community;
-    const atlasRecords = ui("atlas-records");
-    if (atlas) atlasRecords.append(recordSection);
-    else recordHome.insertBefore(recordSection, recordHome.querySelector(".chronicle"));
-    atlasRecords.hidden = !atlas;
-    if (changed) inspector.scrollTop = 0;
-    showAtlasPanel(atlas && !changed && !inspector.hidden);
+  function updateGraphHint() {
+    const presentation = document.body.classList.contains("presentation");
+    ui("graph-hint").textContent = graphView === "atlas"
+      ? (touchPointer.matches ? "Два пальца — масштаб и обзор" : (presentation ? "" : "Shift + ") + "колесо — масштаб")
+      : "Нажмите на ядро, чтобы раскрыть атлас";
+  }
+
+  function setGraphView(value) {
+    if (graphView === value) return;
+    graphView = value;
+    workspace.dataset.graphView = value;
+    const atlas = graphView === "atlas";
     ui("zoom-tools").hidden = !atlas;
     ui("stage-subtitle").textContent = atlas ? "Орбитальная карта памяти" : "Когнитивное ядро";
-    ui("graph-hint").textContent = atlas
-      ? (touchPointer.matches ? "Два пальца — масштаб · Перетаскивание — обзор" : "Колесо — масштаб · Перетаскивание — обзор")
-      : "Нажмите на ядро, чтобы открыть атлас";
+    updateGraphHint();
+    vkOrbitToggle.hidden = !atlas || !vkGroups.length;
+    vkOrbitKey.hidden = vkOrbitToggle.hidden || !vkOrbitVisible;
     resetCamera();
     fitGraph();
     drawGraph();
-    vkSummary.hidden = mode !== "dashboard" || !vkGroups.length;
-    vkOrbitToggle.hidden = !atlas || !vkGroups.length;
-    vkOrbitKey.hidden = vkOrbitToggle.hidden || !vkOrbitVisible;
-    if (focusPanel) {
-      if (!ui("prompt").disabled) ui("prompt").focus({ preventScroll: true });
-      if (stackedScreen.matches) ui("chat-panel").scrollIntoView({ block: "nearest" });
-    } else if (stackedScreen.matches) {
-      window.scrollTo({ top: 0 });
-    }
   }
 
   function openVk(slug = "") {
-    setMode("vk");
+    setPresentation(false);
     window.dispatchEvent(new CustomEvent("eientsukana:open-vk", { detail: slug }));
+    ui("vk-panel").focus({ preventScroll: true });
+    ui("vk-panel").scrollIntoView({ block: "start" });
   }
 
-  ui("dashboard-button").addEventListener("click", () => setMode("dashboard"));
-  ui("atlas-button").addEventListener("click", () => setMode("atlas"));
-  ui("chat-button").addEventListener("click", () => setMode("chat", true));
-  ui("vk-button").addEventListener("click", () => openVk());
+  for (const id of ["dashboard-button", "chat-button"]) {
+    ui(id).addEventListener("click", () => setPresentation(false));
+  }
+  ui("atlas-button").addEventListener("click", () => {
+    setPresentation(false);
+    setGraphView("atlas");
+  });
+  ui("vk-button").addEventListener("click", () => {
+    setPresentation(false);
+    window.dispatchEvent(new CustomEvent("eientsukana:open-vk", { detail: "" }));
+  });
   vkSummary.addEventListener("click", () => openVk());
   vkOrbitToggle.addEventListener("click", () => {
     vkOrbitVisible = !vkOrbitVisible;
@@ -740,23 +729,6 @@
     vkReceiving = event.detail;
     updateVkVisuals();
   });
-  api("/api/vk/overview").then(({ groups }) => {
-    if (!vkGroups.length) {
-      vkGroups = groups;
-      updateVkVisuals();
-    }
-  }).catch(() => {
-    // The local VK data can be loaded again by opening the VK tab.
-  });
-  ui("find-record-button").addEventListener("click", () => {
-    recordHome.scrollIntoView({ block: "start" });
-    ui("record-search").focus({ preventScroll: true });
-    ui("record-search").scrollIntoView({ block: "nearest" });
-  });
-  ui("memory-state-button").addEventListener("click", () => {
-    inspector.scrollIntoView({ block: "start" });
-    ui("memory-state-heading").focus({ preventScroll: true });
-  });
   ui("new-record-button").addEventListener("click", () => {
     ui("record-editor").open = true;
     const field = ui("record-title");
@@ -766,7 +738,7 @@
   atlasPanelButton.addEventListener("click", () => {
     const show = inspector.hidden;
     showAtlasPanel(show);
-    if (show && !touchPointer.matches) ui("record-search").focus({ preventScroll: true });
+    if (show) ui("atlas-panel-close").focus({ preventScroll: true });
   });
   ui("atlas-panel-close").addEventListener("click", () => {
     showAtlasPanel(false);
@@ -774,13 +746,12 @@
   });
   ui("presentation-button").addEventListener("click", () => {
     const show = !document.body.classList.contains("presentation");
-    if (show && (mode === "chat" || mode === "vk")) setMode("dashboard");
     setPresentation(show);
   });
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Escape" || ui("settings").open) return;
     if (document.body.classList.contains("presentation")) setPresentation(false);
-    else if (mode === "atlas" && !inspector.hidden) ui("atlas-panel-close").click();
+    else if (!inspector.hidden) ui("atlas-panel-close").click();
   });
   new ResizeObserver(() => {
     if (fitGraph()) drawGraph();
@@ -790,12 +761,14 @@
   ui("zoom-out").addEventListener("click", () => zoomAt(.8));
   ui("zoom-reset").addEventListener("click", resetCamera);
   graph.addEventListener("wheel", (event) => {
-    if (mode !== "atlas" || event.ctrlKey) return;
+    const presentation = document.body.classList.contains("presentation");
+    if (graphView !== "atlas" || event.ctrlKey || (!presentation && !event.shiftKey)) return;
     event.preventDefault();
     zoomAt(Math.exp(-Math.max(-120, Math.min(120, event.deltaY)) * .002), graphPoint(event));
   }, { passive: false });
   graph.addEventListener("pointerdown", (event) => {
-    if (mode !== "atlas" || !event.isPrimary || event.button !== 0 || event.target.closest(".graph-control")) return;
+    if (graphView !== "atlas" || !event.isPrimary || event.button !== 0 || event.target.closest(".graph-control")) return;
+    if (event.pointerType === "touch" && !document.body.classList.contains("presentation")) return;
     graph.setPointerCapture(event.pointerId);
     pointer = graphPoint(event);
     graph.classList.add("is-panning");
@@ -820,7 +793,7 @@
     };
   }
   graph.addEventListener("touchstart", (event) => {
-    if (mode !== "atlas" || event.touches.length !== 2) return;
+    if (graphView !== "atlas" || event.touches.length !== 2) return;
     event.preventDefault();
     pinch = touchFrame(event.touches);
     pointer = null;
@@ -844,6 +817,13 @@
       drawCalendar();
     });
   }
+  const calendarPanel = ui("calendar-panel");
+  calendarPanel.addEventListener("toggle", () => {
+    if (calendarPanel.open) {
+      const directory = calendarPanel.closest(".directory");
+      directory.scrollTop = directory.scrollHeight;
+    }
+  });
   let currentDay = dateKey(new Date());
   function tick() {
     const now = new Date();
@@ -905,6 +885,8 @@
     }
   });
 
+  updateGraphHint();
+  fitGraph();
   redraw();
   ui("memory-status").textContent = "Загрузка памяти…";
   api("/api/memory").then(({ records, links }) => {

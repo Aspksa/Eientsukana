@@ -16,6 +16,7 @@
   let current = null;
   let draftVersion = "";
   let activeAction = "";
+  let requestedGroup = "";
   let batch = null;
   let receiving = "";
 
@@ -238,6 +239,11 @@
     } finally {
       activeAction = "";
       syncControls();
+      if (requestedGroup) {
+        const slug = requestedGroup;
+        requestedGroup = "";
+        navigateVk(slug);
+      }
     }
   }
 
@@ -327,8 +333,11 @@
     }
   }
 
-  window.addEventListener("eientsukana:open-vk", (event) => {
-    const slug = event.detail;
+  function navigateVk(slug = "") {
+    if (activeAction) {
+      if (slug) requestedGroup = slug;
+      return;
+    }
     if (current) {
       if (slug) selectGroup(slug);
       return;
@@ -337,7 +346,8 @@
       openGroup(await getGroup(slug));
       report("groups");
     });
-  });
+  }
+  window.addEventListener("eientsukana:open-vk", (event) => navigateVk(event.detail));
   ui("vk-add-form").addEventListener("submit", (event) => {
     event.preventDefault();
     if (ui("vk-add").disabled) return;
@@ -409,8 +419,11 @@
   ui("vk-refresh").addEventListener("click", refresh);
   ui("vk-refresh-all").addEventListener("click", refreshAll);
   setInterval(() => {
-    if (current?.mode && !panel.hidden && !document.hidden && ui("vk-auto").checked) refresh();
+    const area = panel.getBoundingClientRect();
+    const panelInView = area.height > 0 && area.bottom > 0 && area.top < window.innerHeight;
+    if (current?.mode && panelInView && !document.hidden && ui("vk-auto").checked) refresh();
   }, 300000);
 
   syncControls();
+  navigateVk();
 })();
