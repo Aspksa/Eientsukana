@@ -3,13 +3,14 @@ import re
 import sqlite3
 import time
 from urllib.error import HTTPError
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from uuid import uuid4
 
 
-SLUG = "aspksqlive"
-URL = "https://vk.ru/" + SLUG
+DEFAULT_GROUP = "aspksqlive"
+GROUP_URL = "https://vk.ru/"
+VK_HOSTS = {"vk.ru", "vk.com", "www.vk.ru", "www.vk.com", "m.vk.ru", "m.vk.com"}
 API_URL = "https://api.vk.com/method/"
 API_VERSION = "5.199"
 MAX_DRAFT = 6000
@@ -76,11 +77,35 @@ def positive_id(value):
     return type(value) is int and 0 < value < 2**53
 
 
-def group_profile(token):
-    payload = vk_request("groups.getById", token, group_id=SLUG, fields="members_count")
+def group_address(value):
+    if not isinstance(value, str):
+        raise VkError(400, "Введите короткий адрес или ссылку на группу ВК.")
+    value = value.strip().lower()
+    if "/" in value:
+        try:
+            address = urlsplit(value if "://" in value else "https://" + value)
+            if address.scheme not in ("http", "https") or address.netloc not in VK_HOSTS:
+                raise ValueError
+            value = address.path.strip("/")
+        except ValueError as error:
+            raise VkError(400, "Введите ссылку на сообщество на vk.ru или vk.com.") from error
+    slug = value.removeprefix("@")
+    if slug.isascii() and slug.isdigit():
+        if len(slug) > 16 or not positive_id(int(slug)):
+            raise VkError(400, "Проверьте числовой ID сообщества ВК.")
+        return "club" + slug
+    if not re.fullmatch(r"[a-z0-9_][a-z0-9_.]{1,63}", slug):
+        raise VkError(400, "Введите короткий адрес или ссылку на группу ВК.")
+    return slug
+
+
+def group_profile(token, slug):
+    numeric_address = re.fullmatch(r"(?:club|public|event)([0-9]+)", slug)
+    identifier = numeric_address[1] if numeric_address else slug
+    payload = vk_request("groups.getById", token, group_id=identifier, fields="members_count")
     groups = payload.get("groups") if isinstance(payload, dict) else payload
     if not isinstance(groups, list) or len(groups) != 1 or not isinstance(groups[0], dict):
-        raise VkError(502, "ВК не подтвердил сообщество @" + SLUG + ".")
+        raise VkError(502, "ВК не подтвердил сообщество @" + slug + ".")
     group = groups[0]
     if not positive_id(group.get("id")) or not isinstance(group.get("name"), str):
         raise VkError(502, "ВК вернул неполные данные сообщества.")
@@ -94,9 +119,9 @@ def metric(object_data, name):
     return value if type(value) is int and 0 <= value < 2**53 else None
 
 
-def owner_posts(token, group):
+def owner_posts(token, group, slug):
     owner_id = -group["id"]
-    payload = vk_request("wall.get", token, domain=SLUG, count=20, filter="owner")
+    payload = vk_request("wall.get", token, domain=slug, count=20, filter="owner")
     if not isinstance(payload, dict) or not isinstance(payload.get("items"), list):
         raise VkError(502, "ВК вернул неполный список записей.")
     posts = []
@@ -137,25 +162,86 @@ def prepare(db):
             last_post INTEGER
         )
     """)
-    db.execute("INSERT OR IGNORE INTO vk_community (slug, draft_id) VALUES (?, ?)", (SLUG, uuid4().hex))
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS vk_community_errors (
+            slug TEXT PRIMARY KEY,
+            checked INTEGER NOT NULL,
+            message TEXT NOT NULL
+        )
+    """)
+    db.execute("INSERT OR IGNORE INTO vk_community (slug, draft_id) VALUES (?, ?)", (DEFAULT_GROUP, uuid4().hex))
     db.commit()
 
 
-def lookup(db):
-    return db.execute("SELECT * FROM vk_community WHERE slug = ?", (SLUG,)).fetchone()
+def lookup(db, slug):
+    row = db.execute("""
+        SELECT c.*, e.message AS connection_error, e.checked AS failed_check
+        FROM vk_community c LEFT JOIN vk_community_errors e ON e.slug = c.slug
+        WHERE c.slug = ?
+    """, (slug,)).fetchone()
+    if not row:
+        raise VkError(404, "Этой группы ещё нет в списке.")
+    return row
 
 
-def state(db):
-    row = lookup(db)
+def work_status(row):
+    if row["sending"]:
+        return "pending"
+    if row["draft"] and not row["post_id"]:
+        return "draft"
+    return "published" if row["last_post"] else "empty"
+
+
+def group_list(db):
+    rows = db.execute("""
+        SELECT c.slug, c.mode, c.draft, c.sending, c.post_id, c.last_post,
+            json_extract(c.snapshot, '$.name') AS name,
+            COALESCE(e.checked, json_extract(c.snapshot, '$.checked')) AS checked,
+            e.message AS connection_error
+        FROM vk_community c LEFT JOIN vk_community_errors e ON e.slug = c.slug
+        ORDER BY c.rowid
+    """)
+    return [{
+        "slug": row["slug"], "name": row["name"], "mode": row["mode"],
+        "checked": row["checked"], "connectionError": row["connection_error"],
+        "work": work_status(row),
+    } for row in rows]
+
+
+def state(db, slug=DEFAULT_GROUP):
+    row = lookup(db, slug)
     return {
-        "slug": SLUG, "url": URL, "groupId": row["group_id"], "mode": row["mode"],
+        "slug": slug, "url": GROUP_URL + slug, "groupId": row["group_id"], "mode": row["mode"],
         "snapshot": json.loads(row["snapshot"]) if row["snapshot"] else None,
         "draft": row["draft"], "draftId": row["draft_id"],
         "sending": bool(row["sending"]), "postId": row["post_id"], "lastPost": row["last_post"],
+        "connectionError": row["connection_error"], "failedCheck": row["failed_check"],
+        "groups": group_list(db),
     }
 
 
-def configure(db, body, crypt):
+def add_group(db, address):
+    slug = group_address(address)
+    with db:
+        db.execute("INSERT OR IGNORE INTO vk_community (slug, draft_id) VALUES (?, ?)", (slug, uuid4().hex))
+    return state(db, slug)
+
+
+def record_connection_error(db, row, message):
+    with db:
+        db.execute("""
+            INSERT INTO vk_community_errors (slug, checked, message)
+            SELECT slug, ?, ? FROM vk_community WHERE slug = ? AND token IS ?
+            ON CONFLICT(slug) DO UPDATE SET checked = excluded.checked, message = excluded.message
+        """, (int(time.time()), message, row["slug"], row["token"]))
+
+
+def clear_connection_error(db, slug):
+    db.execute("DELETE FROM vk_community_errors WHERE slug = ?", (slug,))
+
+
+def configure(db, slug, body, crypt):
+    row = lookup(db, slug)
     token = body.get("token")
     mode = body.get("mode")
     if not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9._~-]{16,4096}", token.strip()):
@@ -163,22 +249,28 @@ def configure(db, body, crypt):
     if mode not in ("read", "write"):
         raise VkError(400, "Выберите режим подключения ВК.")
     token = token.strip()
-    group = group_profile(token)
-    if mode == "write":
-        require_admin(group)
-        permissions = vk_request("account.getAppPermissions", token)
-        if type(permissions) is not int or not permissions & WALL_PERMISSION:
-            raise VkError(403, "Пользовательскому ключу требуется доступ wall.")
-    snapshot = owner_posts(token, group)
+    try:
+        group = group_profile(token, slug)
+        if mode == "write":
+            require_admin(group)
+            permissions = vk_request("account.getAppPermissions", token)
+            if type(permissions) is not int or not permissions & WALL_PERMISSION:
+                raise VkError(403, "Пользовательскому ключу требуется доступ wall.")
+        snapshot = owner_posts(token, group, slug)
+    except VkError as error:
+        if row["token"] is None:
+            record_connection_error(db, row, str(error))
+        raise
     protected = crypt(token.encode("ascii"), encrypt=True)
     with db:
         result = db.execute("""
             UPDATE vk_community SET group_id = ?, token = ?, mode = ?, snapshot = ?
-            WHERE slug = ? AND (group_id IS NULL OR group_id = ?)
-        """, (group["id"], protected, mode, json.dumps(snapshot), SLUG, group["id"]))
+            WHERE slug = ? AND (group_id IS NULL OR group_id = ?) AND token IS ?
+        """, (group["id"], protected, mode, json.dumps(snapshot), slug, group["id"], row["token"]))
         if result.rowcount != 1:
-            raise VkError(409, "Числовой ID сообщества изменился. Проверьте адрес во ВКонтакте.")
-    return state(db)
+            raise VkError(409, "ID сообщества или ключ подключения изменились. Обновите панель ВК.")
+        clear_connection_error(db, slug)
+    return state(db, slug)
 
 
 def credentials(row, crypt):
@@ -188,55 +280,62 @@ def credentials(row, crypt):
 
 
 def verify_identity(token, row):
-    group = group_profile(token)
+    group = group_profile(token, row["slug"])
     if group["id"] != row["group_id"]:
         raise VkError(409, "Числовой ID сообщества изменился. Проверьте адрес во ВКонтакте.")
     return group
 
 
-def refresh(db, crypt):
-    row = lookup(db)
+def refresh(db, slug, crypt):
+    row = lookup(db, slug)
     token = credentials(row, crypt)
-    snapshot = owner_posts(token, verify_identity(token, row))
+    try:
+        snapshot = owner_posts(token, verify_identity(token, row), slug)
+    except VkError as error:
+        record_connection_error(db, row, str(error))
+        raise
     with db:
         result = db.execute("""
             UPDATE vk_community SET snapshot = ? WHERE slug = ? AND token = ?
-        """, (json.dumps(snapshot), SLUG, row["token"]))
+        """, (json.dumps(snapshot), slug, row["token"]))
         if result.rowcount != 1:
             raise VkError(409, "Подключение изменилось. Обновите панель ВК.")
-    return state(db)
+        clear_connection_error(db, slug)
+    return state(db, slug)
 
 
-def disconnect(db):
+def disconnect(db, slug):
+    lookup(db, slug)
     with db:
-        db.execute("UPDATE vk_community SET token = NULL, mode = NULL WHERE slug = ?", (SLUG,))
-    return state(db)
+        db.execute("UPDATE vk_community SET token = NULL, mode = NULL WHERE slug = ?", (slug,))
+        clear_connection_error(db, slug)
+    return state(db, slug)
 
 
-def save_draft(db, body):
+def save_draft(db, slug, body):
     draft, revision = body.get("draft"), body.get("draftId")
     if not isinstance(draft, str) or "\0" in draft or len(draft) > MAX_DRAFT:
         raise VkError(400, "Введите текст длиной до 6000 символов.")
     with db:
         db.execute("BEGIN IMMEDIATE")
-        row = lookup(db)
+        row = lookup(db, slug)
         if revision != row["draft_id"]:
             raise VkError(409, "Черновик изменился в другой вкладке. Откройте панель ВК заново.")
         if draft.strip() != row["draft"]:
             db.execute("""
                 UPDATE vk_community SET draft = ?, draft_id = ?, sending = 0, post_id = NULL WHERE slug = ?
-            """, (draft.strip(), uuid4().hex, SLUG))
-    return state(db)
+            """, (draft.strip(), uuid4().hex, slug))
+    return state(db, slug)
 
 
-def publish(db, body, crypt):
+def publish(db, slug, body, crypt):
     if body.get("confirmed") is not True:
         raise VkError(400, "Подтвердите публикацию записи во ВКонтакте.")
-    row = lookup(db)
+    row = lookup(db, slug)
     if body.get("draftId") != row["draft_id"] or not row["draft"]:
         raise VkError(409, "Сохраните актуальный черновик перед публикацией.")
     if row["post_id"]:
-        return state(db)
+        return state(db, slug)
     if row["sending"]:
         raise VkError(409, "Проверьте стену ВК. Для этого черновика уже была отправлена публикация.")
     if row["mode"] != "write":
@@ -247,7 +346,7 @@ def publish(db, body, crypt):
         result = db.execute("""
             UPDATE vk_community SET sending = 1
             WHERE slug = ? AND draft_id = ? AND token = ? AND post_id IS NULL AND sending = 0
-        """, (SLUG, row["draft_id"], row["token"]))
+        """, (slug, row["draft_id"], row["token"]))
         if result.rowcount != 1:
             raise VkError(409, "Подключение или черновик изменились. Проверьте панель ВК.")
     try:
@@ -257,14 +356,14 @@ def publish(db, body, crypt):
         if error.rejected:
             with db:
                 db.execute("UPDATE vk_community SET sending = 0 WHERE slug = ? AND draft_id = ?",
-                           (SLUG, row["draft_id"]))
+                           (slug, row["draft_id"]))
             raise
         raise VkError(502, "Результат публикации неизвестен. Откройте стену ВК и проверьте её перед повтором.") from error
     post_id = payload.get("post_id") if isinstance(payload, dict) else None
     if not positive_id(post_id):
         raise VkError(502, "ВК не вернул номер поста. Проверьте публикацию на стене сообщества.")
     with db:
-        db.execute("UPDATE vk_community SET last_post = ? WHERE slug = ?", (post_id, SLUG))
+        db.execute("UPDATE vk_community SET last_post = ? WHERE slug = ?", (post_id, slug))
         db.execute("UPDATE vk_community SET sending = 0, post_id = ? WHERE slug = ? AND draft_id = ?",
-                   (post_id, SLUG, row["draft_id"]))
-    return state(db)
+                   (post_id, slug, row["draft_id"]))
+    return state(db, slug)

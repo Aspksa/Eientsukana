@@ -9,6 +9,7 @@ from ctypes import wintypes
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import HTTPError, URLError
+from urllib.parse import parse_qs, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 import vk
@@ -31,7 +32,7 @@ MEMORY_CATEGORIES = {
     "Цели", "Эмоции", "Логика", "Воспоминания",
 }
 VK_ACTIONS = {
-    "/api/vk/connect", "/api/vk/disconnect", "/api/vk/refresh", "/api/vk/draft", "/api/vk/publish",
+    "/api/vk/groups", "/api/vk/connect", "/api/vk/disconnect", "/api/vk/refresh", "/api/vk/draft", "/api/vk/publish",
 }
 
 
@@ -276,13 +277,15 @@ class Handler(BaseHTTPRequestHandler):
                 self.respond(200, {"model": settings[1] if settings else ""})
             elif self.path == "/api/memory":
                 self.respond(200, load_memory())
-            elif self.path == "/api/vk":
+            elif self.path == "/api/vk" or self.path.startswith("/api/vk?"):
+                query = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
+                slug = vk.group_address(query.get("group", [vk.DEFAULT_GROUP])[0])
                 with closing(settings_db()) as db:
                     vk.prepare(db)
-                    self.respond(200, vk.state(db))
+                    self.respond(200, vk.state(db, slug))
             else:
                 raise AppError(404, "Страница не найдена.")
-        except AppError as error:
+        except (AppError, vk.VkError) as error:
             self.respond(error.status, {"error": str(error)})
         except (OSError, sqlite3.Error):
             self.respond(500, {"error": "Не удалось прочитать данные приложения."})
@@ -337,15 +340,18 @@ class Handler(BaseHTTPRequestHandler):
     def vk_action(self, body):
         with closing(settings_db()) as db:
             vk.prepare(db)
+            if self.path == "/api/vk/groups":
+                return vk.add_group(db, body.get("address"))
+            slug = vk.group_address(body.get("group", vk.DEFAULT_GROUP))
             if self.path == "/api/vk/connect":
-                return vk.configure(db, body, windows_secret)
+                return vk.configure(db, slug, body, windows_secret)
             if self.path == "/api/vk/disconnect":
-                return vk.disconnect(db)
+                return vk.disconnect(db, slug)
             if self.path == "/api/vk/refresh":
-                return vk.refresh(db, windows_secret)
+                return vk.refresh(db, slug, windows_secret)
             if self.path == "/api/vk/draft":
-                return vk.save_draft(db, body)
-            return vk.publish(db, body, windows_secret)
+                return vk.save_draft(db, slug, body)
+            return vk.publish(db, slug, body, windows_secret)
 
 
 def main():
