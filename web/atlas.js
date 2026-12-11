@@ -604,7 +604,7 @@
     atlasPanelButton.hidden = !atlas;
     atlasPanelButton.setAttribute("aria-expanded", String(atlas && show));
     ui("atlas-panel-close").hidden = !atlas;
-    inspector.hidden = mode === "chat" || (atlas && !show);
+    inspector.hidden = mode === "vk" || mode === "chat" || (atlas && !show);
   }
 
   function setPresentation(value) {
@@ -619,12 +619,15 @@
     mode = value;
     const atlas = mode === "atlas";
     const chat = mode === "chat";
-    if (chat) setPresentation(false);
+    const community = mode === "vk";
+    if (chat || community) setPresentation(false);
     workspace.dataset.mode = mode;
     ui("dashboard-button").setAttribute("aria-pressed", String(mode === "dashboard"));
     ui("atlas-button").setAttribute("aria-pressed", String(atlas));
     ui("chat-button").setAttribute("aria-pressed", String(chat));
+    ui("vk-button").setAttribute("aria-pressed", String(community));
     ui("chat-panel").hidden = !chat;
+    ui("vk-panel").hidden = !community;
     const atlasRecords = ui("atlas-records");
     if (atlas) atlasRecords.append(recordSection);
     else recordHome.insertBefore(recordSection, recordHome.querySelector(".chronicle"));
@@ -650,6 +653,7 @@
   ui("dashboard-button").addEventListener("click", () => setMode("dashboard"));
   ui("atlas-button").addEventListener("click", () => setMode("atlas"));
   ui("chat-button").addEventListener("click", () => setMode("chat", true));
+  ui("vk-button").addEventListener("click", () => setMode("vk"));
   ui("find-record-button").addEventListener("click", () => {
     recordHome.scrollIntoView({ block: "start" });
     ui("record-search").focus({ preventScroll: true });
@@ -676,7 +680,7 @@
   });
   ui("presentation-button").addEventListener("click", () => {
     const show = !document.body.classList.contains("presentation");
-    if (show && mode === "chat") setMode("dashboard");
+    if (show && (mode === "chat" || mode === "vk")) setMode("dashboard");
     setPresentation(show);
   });
   document.addEventListener("keydown", (event) => {

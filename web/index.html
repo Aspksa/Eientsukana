@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/style.css">
   <script src="/app.js" defer></script>
   <script src="/atlas.js" defer></script>
+  <script src="/vk.js" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -22,6 +23,7 @@
       <button id="dashboard-button" type="button" aria-pressed="true">Командный центр</button>
       <button id="atlas-button" type="button" aria-pressed="false">Атлас памяти</button>
       <button id="chat-button" type="button" aria-pressed="false">Чат</button>
+      <button id="vk-button" type="button" aria-pressed="false" aria-controls="vk-panel">ВК</button>
     </nav>
     <div class="top-actions">
       <button id="presentation-button" type="button" aria-pressed="false">Презентация</button>
@@ -158,6 +160,60 @@
           <button class="primary" id="send" type="submit" aria-label="Отправить сообщение" disabled>↑</button>
         </div>
       </form>
+    </section>
+
+    <section class="vk-panel" id="vk-panel" aria-labelledby="vk-heading" hidden>
+      <header class="panel vk-head">
+        <div>
+          <h1 id="vk-heading">@aspksqlive</h1>
+          <p id="vk-connection" role="status">Подключите VK API для мониторинга стены.</p>
+        </div>
+        <a class="vk-link" href="https://vk.ru/aspksqlive" target="_blank" rel="noopener noreferrer">Открыть ВК ↗</a>
+      </header>
+      <div class="vk-columns">
+        <div class="vk-editor">
+          <section class="panel vk-card" aria-labelledby="vk-post-heading">
+            <h2 id="vk-post-heading">Черновик поста</h2>
+            <textarea id="vk-draft" rows="8" maxlength="6000" aria-label="Текст поста" spellcheck="true" placeholder="Напишите текст публикации…"></textarea>
+            <div class="vk-actions">
+              <button id="vk-save" type="button" disabled>Сохранить</button>
+              <button id="vk-copy" type="button" disabled>Скопировать текст</button>
+              <button id="vk-publish" class="primary" type="button" disabled>Опубликовать в ВК</button>
+            </div>
+            <p class="panel-note" id="vk-draft-note"></p>
+            <a class="vk-link" id="vk-last-post" target="_blank" rel="noopener noreferrer" hidden>Открыть опубликованный пост ↗</a>
+            <p class="feedback" id="vk-editor-feedback" role="status"></p>
+          </section>
+          <details class="panel vk-card" id="vk-settings" open>
+            <summary>Подключение VK API</summary>
+            <form id="vk-connect-form" class="vk-connect" autocomplete="off">
+              <label for="vk-key-mode">Режим</label>
+              <select id="vk-key-mode">
+                <option value="read">Мониторинг · сервисный ключ</option>
+                <option value="write">Мониторинг и публикация · ключ пользователя</option>
+              </select>
+              <label for="vk-token">Ключ доступа</label>
+              <input id="vk-token" type="password" maxlength="4096" autocomplete="off" spellcheck="false" required>
+              <p class="panel-note" id="vk-key-hint">Используйте сервисный ключ вашего приложения VK API.</p>
+              <div class="vk-actions">
+                <button id="vk-connect" class="primary" type="submit" disabled>Проверить и сохранить</button>
+                <button id="vk-disconnect" type="button" hidden>Отключить ключ</button>
+              </div>
+              <p class="feedback" id="vk-connect-feedback" role="status"></p>
+            </form>
+          </details>
+        </div>
+        <section class="panel vk-card vk-monitor" aria-labelledby="vk-monitor-heading">
+          <header class="vk-monitor-head">
+            <h2 id="vk-monitor-heading">Стена сообщества</h2>
+            <button type="button" id="vk-refresh" disabled>Обновить</button>
+          </header>
+          <label class="vk-auto"><input id="vk-auto" type="checkbox" disabled> Обновлять каждые 5 минут</label>
+          <p class="panel-note" id="vk-monitor-status">Последние 20 постов сообщества</p>
+          <p class="feedback" id="vk-monitor-feedback" role="status"></p>
+          <ol class="vk-posts" id="vk-posts" aria-label="Посты ВК"></ol>
+        </section>
+      </div>
     </section>
   </main>
 
