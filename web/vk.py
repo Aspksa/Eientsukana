@@ -196,6 +196,8 @@ def group_list(db):
     rows = db.execute("""
         SELECT c.slug, c.mode, c.draft, c.sending, c.post_id, c.last_post,
             json_extract(c.snapshot, '$.name') AS name,
+            json_extract(c.snapshot, '$.checked') AS received,
+            json_array_length(c.snapshot, '$.posts') AS cached_posts,
             COALESCE(e.checked, json_extract(c.snapshot, '$.checked')) AS checked,
             e.message AS connection_error
         FROM vk_community c LEFT JOIN vk_community_errors e ON e.slug = c.slug
@@ -204,6 +206,7 @@ def group_list(db):
     return [{
         "slug": row["slug"], "name": row["name"], "mode": row["mode"],
         "checked": row["checked"], "connectionError": row["connection_error"],
+        "received": row["received"], "cachedPosts": row["cached_posts"],
         "work": work_status(row),
     } for row in rows]
 

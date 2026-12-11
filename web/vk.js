@@ -7,6 +7,7 @@
   const key = ui("vk-token");
   const keyMode = ui("vk-key-mode");
   const postList = ui("vk-posts");
+  const viewsChart = ui("vk-views-chart");
   const groupList = ui("vk-group-list");
   const groupAddress = ui("vk-address");
   const groupSearch = ui("vk-group-search");
@@ -15,6 +16,8 @@
   let current = null;
   let draftVersion = "";
   let activeAction = "";
+  let batch = null;
+  let receiving = "";
 
   function element(tag, value) {
     const node = document.createElement(tag);
@@ -45,6 +48,21 @@
     return ["Без ключа", ""];
   }
 
+  function setReceiving(slug) {
+    receiving = slug;
+    window.dispatchEvent(new CustomEvent("eientsukana:vk-receiving", { detail: slug }));
+    if (current) {
+      renderGroups();
+      syncControls();
+    }
+  }
+
+  function shareGroups(groups) {
+    current.groups = groups;
+    renderGroups();
+    window.dispatchEvent(new CustomEvent("eientsukana:vk-groups", { detail: groups }));
+  }
+
   const workLabels = {
     pending: ["Проверить отправку", "vk-warning"],
     draft: ["Черновик", "vk-draft-status"],
@@ -59,6 +77,8 @@
       slug.includes(query) || name?.toLocaleLowerCase("ru").includes(query));
     groupSearch.hidden = current.groups.length < 2;
     ui("vk-no-groups").hidden = groups.length > 0;
+    const connected = current.groups.filter((group) => group.mode && !group.connectionError).length;
+    ui("vk-groups-counts").textContent = "На связи " + connected + " из " + current.groups.length;
     groupList.replaceChildren();
     for (const group of groups) {
       const item = document.createElement("li");
@@ -75,7 +95,8 @@
       }
       const statuses = document.createElement("span");
       statuses.className = "vk-group-statuses";
-      for (const [label, tone] of [connectionLabel(group), workLabels[group.work]]) {
+      const connection = group.slug === receiving ? ["Получаем данные", "vk-loading"] : connectionLabel(group);
+      for (const [label, tone] of [connection, workLabels[group.work]]) {
         const badge = element("span", label);
         if (tone) badge.className = tone;
         statuses.append(badge);
@@ -101,7 +122,10 @@
     ui("vk-connect").disabled = busy || !current || !key.value.trim();
     ui("vk-disconnect").disabled = busy;
     ui("vk-disconnect").hidden = !current?.mode;
-    ui("vk-refresh").disabled = busy || !current?.mode;
+    ui("vk-refresh").disabled = busy || Boolean(batch) || !current?.mode;
+    const batchButton = ui("vk-refresh-all");
+    batchButton.disabled = batch ? batch.stop : busy || !current?.groups.some((group) => group.mode);
+    batchButton.textContent = batch ? (batch.stop ? "Останавливаю…" : "Остановить") : "Обновить все";
     ui("vk-auto").disabled = !current?.mode;
     key.readOnly = busy;
     editor.readOnly = activeAction === "editor" || activeAction === "groups" || !current;
@@ -117,6 +141,31 @@
       note.textContent = "Для ручной публикации скопируйте текст и откройте сообщество ВК.";
     } else {
       note.textContent = changed ? "Есть несохранённые изменения." : "";
+    }
+  }
+
+  function renderViews(posts) {
+    const recent = posts.filter((post) => Number.isSafeInteger(post.views) && post.views >= 0)
+      .sort((a, b) => (a.date || 0) - (b.date || 0)).slice(-12);
+    viewsChart.replaceChildren();
+    ui("vk-views").hidden = !recent.length;
+    const limit = Math.max(1, ...recent.map((post) => post.views));
+    for (const post of recent) {
+      const label = (post.date ? timestamp.format(new Date(post.date * 1000)) + " · " : "")
+        + number.format(post.views) + " просмотров";
+      const bar = document.createElement("button");
+      bar.type = "button";
+      bar.title = label;
+      bar.setAttribute("aria-label", label);
+      const line = document.createElement("span");
+      line.style.setProperty("--vk-bar", Math.max(3, post.views / limit * 100) + "%");
+      bar.append(line);
+      bar.addEventListener("click", () => {
+        const link = ui("vk-wall-post-" + post.id);
+        link?.scrollIntoView({ block: "nearest" });
+        link?.focus({ preventScroll: true });
+      });
+      viewsChart.append(bar);
     }
   }
 
@@ -140,15 +189,17 @@
     if (current.lastPost) lastPost.href = postUrl(current.lastPost);
 
     postList.replaceChildren();
+    renderViews(snapshot?.posts || []);
     if (snapshot) {
       const parts = ["Обновлено " + timestamp.format(new Date(snapshot.checked * 1000))];
       if (snapshot.members !== null) parts.push("Участников: " + number.format(snapshot.members));
-      if (!mode) parts.push("Сохранённые данные");
+      if (!mode || current.connectionError) parts.push("Сохранённые данные");
       ui("vk-monitor-status").textContent = parts.join(" · ");
       if (!snapshot.posts.length) postList.append(element("li", "В последнем ответе ВК нет записей сообщества."));
       for (const post of snapshot.posts) {
         const item = document.createElement("li");
         const link = element("a", post.date ? timestamp.format(new Date(post.date * 1000)) : "Открыть пост");
+        link.id = "vk-wall-post-" + post.id;
         link.href = postUrl(post.id);
         link.target = "_blank";
         link.rel = "noopener noreferrer";
@@ -164,7 +215,7 @@
     } else {
       ui("vk-monitor-status").textContent = "Подключите ключ, чтобы увидеть последние 20 постов сообщества.";
     }
-    renderGroups();
+    shareGroups(current.groups);
     syncControls();
   }
 
@@ -215,16 +266,75 @@
   }
 
   function refresh() {
+    if (batch) return;
     return run("monitor", "Обновление стены…", async () => {
-      render(await groupAction("refresh"));
-      report("monitor");
+      setReceiving(current.slug);
+      try {
+        render(await groupAction("refresh"));
+        report("monitor");
+      } finally {
+        setReceiving("");
+      }
     });
   }
 
-  ui("vk-button").addEventListener("click", () => {
-    if (current) return;
+  async function refreshAll() {
+    if (batch) {
+      batch.stop = true;
+      syncControls();
+      return;
+    }
+    const targets = current.groups.filter((group) => group.mode);
+    if (!targets.length || activeAction) return;
+    batch = { stop: false };
+    const progress = ui("vk-batch-progress");
+    const note = ui("vk-batch-note");
+    ui("vk-batch-status").hidden = false;
+    progress.max = targets.length;
+    progress.value = 0;
+    syncControls();
+    let updated = 0;
+    let failed = 0;
+    try {
+      for (const group of targets) {
+        if (batch.stop) break;
+        if (progress.value > 0) await new Promise((resolve) => setTimeout(resolve, 1000));
+        if (batch.stop) break;
+        setReceiving(group.slug);
+        note.textContent = "Получаем @" + group.slug + " · " + (progress.value + 1) + " / " + targets.length;
+        try {
+          const next = await api("/api/vk/refresh", { group: group.slug });
+          if (current.slug === next.slug && !activeAction) render(next);
+          else shareGroups(next.groups);
+          updated += 1;
+        } catch {
+          failed += 1;
+          try {
+            const overview = await getGroup(current.slug);
+            if (current.slug === overview.slug && !activeAction) render(overview);
+            else shareGroups(overview.groups);
+          } catch {
+            // A local server failure leaves the cached group list visible.
+          }
+        }
+        progress.value += 1;
+      }
+      note.textContent = (batch.stop && progress.value < targets.length ? "Остановлено · " : "")
+        + "Обновлено: " + updated + " из " + targets.length + (failed ? " · Сбоев: " + failed : "");
+    } finally {
+      batch = null;
+      setReceiving("");
+    }
+  }
+
+  window.addEventListener("eientsukana:open-vk", (event) => {
+    const slug = event.detail;
+    if (current) {
+      if (slug) selectGroup(slug);
+      return;
+    }
     run("groups", "Загрузка списка…", async () => {
-      openGroup(await getGroup());
+      openGroup(await getGroup(slug));
       report("groups");
     });
   });
@@ -297,6 +407,7 @@
     });
   });
   ui("vk-refresh").addEventListener("click", refresh);
+  ui("vk-refresh-all").addEventListener("click", refreshAll);
   setInterval(() => {
     if (current?.mode && !panel.hidden && !document.hidden && ui("vk-auto").checked) refresh();
   }, 300000);
