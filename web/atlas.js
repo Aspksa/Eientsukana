@@ -28,6 +28,8 @@
   const atlasPanelButton = ui("atlas-panel-button");
   const recordSection = ui("record-section");
   const recordHome = recordSection.parentElement;
+  const stackedScreen = window.matchMedia("(max-width: 900px)");
+  const touchPointer = window.matchMedia("(pointer: coarse)");
   const dateFormat = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long", year: "numeric" });
   const monthFormat = new Intl.DateTimeFormat("ru-RU", { month: "long", year: "numeric" });
   const timeFormat = new Intl.DateTimeFormat("ru-RU", { timeStyle: "medium", hour12: false });
@@ -147,7 +149,7 @@
   function drawRecord(group, record, point, color, radius, opacity) {
     positions.set(record.id, point);
     const item = graphControl(
-      group, record.title, () => selectRecord(record),
+      group, record.title, () => selectRecord(record, true),
       { "data-record": record.id, class: "graph-control graph-record" }, Boolean(record.created),
     );
     dot(item, point, Math.max(radius + 2.8, 4), {
@@ -205,8 +207,8 @@
     });
   }
 
-  function railStretch() {
-    return atlasPortrait ? { x: 1, y: 1.34 } : { x: 1.38, y: 1 };
+  function railStretch(portrait = atlasPortrait) {
+    return portrait ? { x: 1, y: 1.61 } : { x: 1.38, y: 1 };
   }
 
   function railPoint(angle, radius) {
@@ -312,13 +314,15 @@
     }
 
     const label = polar(angle, 252);
-    const labelWidth = Math.max(77, name.length * 7.1 + 16);
+    const labelSize = atlasPortrait ? 14 : 11;
+    const labelHeight = atlasPortrait ? 27 : 23;
+    const labelWidth = Math.max(77, name.length * labelSize * .65 + 16);
     const control = categoryControl(group, name, records.length);
     svg("rect", {
-      x: label.x - labelWidth / 2, y: label.y - 11, width: labelWidth, height: 23, rx: 5,
+      x: label.x - labelWidth / 2, y: label.y - labelHeight / 2, width: labelWidth, height: labelHeight, rx: 5,
       fill: "#0a1922", stroke: color, "stroke-opacity": .46, class: "focus-ring",
     }, control);
-    text(control, name.toUpperCase(), label.x, label.y + 3.4, color, 11);
+    text(control, name.toUpperCase(), label.x, label.y + labelSize / 3, color, labelSize);
   }
 
   function drawCenter(atlas) {
@@ -337,7 +341,7 @@
         href: "#core-mark", x: -23, y: -23, width: 46, height: 46,
         fill: "none", stroke: "#c5e9e9",
       }, center);
-      text(center, "ЯДРО ЛИЧНОСТИ", 0, 77, "#a9e3dc", 10.6);
+      text(center, "ЯДРО ЛИЧНОСТИ", 0, 77, "#a9e3dc", atlasPortrait ? 13 : 10.6);
       return;
     }
     dot(center, zero, 87, { fill: "url(#core-glow)" });
@@ -411,7 +415,7 @@
     list.replaceChildren();
     if (!rows.length) list.append(html("p", "Записи не найдены", "panel-note"));
     for (const row of rows) {
-      const entry = control(row.title, "", () => selectRecord(row));
+      const entry = control(row.title, "", () => selectRecord(row, true));
       entry.dataset.record = row.id;
       entry.title = row.title;
       entry.setAttribute("aria-pressed", String(selection?.id === row.id));
@@ -433,11 +437,8 @@
     updateGraphSelection();
   }
 
-  function selectRecord(record) {
+  function selectRecord(record, reveal = false) {
     selection = record;
-    if (mode === "atlas" && !document.body.classList.contains("presentation")) {
-      showAtlasPanel(true);
-    }
     for (const button of ui("record-list").children) {
       if (button.matches("button")) button.setAttribute("aria-pressed", String(button.dataset.record === String(record.id)));
     }
@@ -455,6 +456,14 @@
       drawGraph();
     } else {
       updateGraphSelection();
+    }
+    if (reveal && !document.body.classList.contains("presentation")) {
+      if (mode === "atlas") {
+        showAtlasPanel(true);
+        inspector.scrollTop = 0;
+      } else if (mode === "dashboard" && stackedScreen.matches) {
+        section.scrollIntoView({ block: "center" });
+      }
     }
   }
 
@@ -581,7 +590,9 @@
     const { width, height } = graph.getBoundingClientRect();
     if (!width || !height) return false;
     const portrait = width < height * .92;
-    const scale = portrait ? Math.max(width / 620, height / 1120) : Math.min(height / 770, width / 1060);
+    const stretch = railStretch(portrait);
+    const extent = 390;
+    const scale = Math.min(width / (2 * extent * stretch.x), height / (2 * extent * stretch.y));
     graph.setAttribute("viewBox", [-width / scale / 2, -height / scale / 2, width / scale, height / scale].join(" "));
     const changed = atlasPortrait !== portrait;
     atlasPortrait = portrait;
@@ -622,26 +633,42 @@
     showAtlasPanel(atlas && !changed && !inspector.hidden);
     ui("zoom-tools").hidden = !atlas;
     ui("stage-subtitle").textContent = atlas ? "Орбитальная карта памяти" : "Когнитивное ядро";
-    const touch = window.matchMedia("(pointer: coarse)").matches;
     ui("graph-hint").textContent = atlas
-      ? (touch ? "Два пальца — масштаб · Перетаскивание — обзор" : "Колесо — масштаб · Перетаскивание — обзор")
+      ? (touchPointer.matches ? "Два пальца — масштаб · Перетаскивание — обзор" : "Колесо — масштаб · Перетаскивание — обзор")
       : "Нажмите на ядро, чтобы открыть атлас";
     resetCamera();
     fitGraph();
     drawGraph();
     if (focusPanel) {
       if (!ui("prompt").disabled) ui("prompt").focus({ preventScroll: true });
-      if (window.matchMedia("(max-width: 900px)").matches) ui("chat-panel").scrollIntoView({ block: "nearest" });
+      if (stackedScreen.matches) ui("chat-panel").scrollIntoView({ block: "nearest" });
+    } else if (stackedScreen.matches) {
+      window.scrollTo({ top: 0 });
     }
   }
 
   ui("dashboard-button").addEventListener("click", () => setMode("dashboard"));
   ui("atlas-button").addEventListener("click", () => setMode("atlas"));
   ui("chat-button").addEventListener("click", () => setMode("chat", true));
+  ui("find-record-button").addEventListener("click", () => {
+    recordHome.scrollIntoView({ block: "start" });
+    ui("record-search").focus({ preventScroll: true });
+    ui("record-search").scrollIntoView({ block: "nearest" });
+  });
+  ui("memory-state-button").addEventListener("click", () => {
+    inspector.scrollIntoView({ block: "start" });
+    ui("memory-state-heading").focus({ preventScroll: true });
+  });
+  ui("new-record-button").addEventListener("click", () => {
+    ui("record-editor").open = true;
+    const field = ui("record-title");
+    field.focus({ preventScroll: true });
+    field.scrollIntoView({ block: "center" });
+  });
   atlasPanelButton.addEventListener("click", () => {
     const show = inspector.hidden;
     showAtlasPanel(show);
-    if (show) ui("record-search").focus({ preventScroll: true });
+    if (show && !touchPointer.matches) ui("record-search").focus({ preventScroll: true });
   });
   ui("atlas-panel-close").addEventListener("click", () => {
     showAtlasPanel(false);
