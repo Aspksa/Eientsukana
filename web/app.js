@@ -10,12 +10,15 @@ const prompt = byId("prompt");
 const send = byId("send");
 const reset = byId("reset-chat");
 const messages = byId("messages");
+const conversation = messages.parentElement;
+const chatPanel = byId("chat-panel");
 const emptyChat = byId("empty-chat");
 const encoder = new TextEncoder();
 let activeModel = "";
 let history = [];
 let loadingSettings = false;
 let sending = false;
+let focusChatAfterSettings = false;
 
 async function api(path, body) {
   const options = body === undefined ? {} : {
@@ -90,7 +93,8 @@ async function loadModels() {
   }
 }
 
-function openSettings() {
+function openSettings(event) {
+  focusChatAfterSettings = event.currentTarget.id === "connect-button";
   keyInput.value = "";
   keyInput.placeholder = activeModel ? "Сохранённый ключ" : "Вставьте Key Secret";
   feedback("settings-feedback");
@@ -124,7 +128,7 @@ byId("settings-form").addEventListener("submit", async (event) => {
     updateChat();
     dialog.close();
     feedback("chat-feedback", "Настройки сохранены.");
-    if (!prompt.disabled) prompt.focus();
+    if (focusChatAfterSettings && !prompt.disabled) prompt.focus({ preventScroll: true });
   } catch (error) {
     feedback("settings-feedback", error.message, true);
   } finally {
@@ -142,7 +146,7 @@ function appendMessage(role, content, model) {
   text.textContent = content;
   message.append(speaker, text);
   messages.append(message);
-  message.scrollIntoView({ block: "nearest" });
+  conversation.scrollTop = conversation.scrollHeight;
   return message;
 }
 
@@ -178,7 +182,12 @@ byId("chat-form").addEventListener("submit", async (event) => {
   } finally {
     sending = false;
     updateChat();
-    if (!dialog.open) prompt.focus();
+    const active = document.activeElement;
+    const composer = prompt.getBoundingClientRect();
+    const promptInView = composer.height > 0 && composer.top >= 0 && composer.bottom <= window.innerHeight;
+    if (!dialog.open && (chatPanel.contains(active) || (active === document.body && promptInView))) {
+      prompt.focus({ preventScroll: true });
+    }
   }
 });
 

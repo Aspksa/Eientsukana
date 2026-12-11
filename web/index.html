@@ -19,11 +19,11 @@
       </svg>
       <span><strong>Eientsukana</strong><small>Когнитивное ядро</small></span>
     </a>
-    <nav class="navigation" aria-label="Режим работы">
-      <button id="dashboard-button" type="button" aria-pressed="true">Командный центр</button>
-      <button id="atlas-button" type="button" aria-pressed="false">Атлас памяти</button>
-      <button id="chat-button" type="button" aria-pressed="false">Чат</button>
-      <button id="vk-button" type="button" aria-pressed="false" aria-controls="vk-panel">ВК</button>
+    <nav class="navigation" aria-label="Разделы Eientsukana">
+      <a id="dashboard-button" href="#workspace">Командный центр</a>
+      <a id="atlas-button" href="#stage">Атлас памяти</a>
+      <a id="chat-button" href="#chat-panel">Чат</a>
+      <a id="vk-button" href="#vk-panel">ВК</a>
     </nav>
     <div class="top-actions">
       <button id="presentation-button" type="button" aria-pressed="false">Презентация</button>
@@ -34,12 +34,94 @@
     </div>
   </header>
 
-  <main class="workspace" id="workspace" data-mode="dashboard">
+  <main class="workspace" id="workspace" data-graph-view="atlas" tabindex="-1">
+    <div class="memory-stage">
+      <section class="panel stage" id="stage" tabindex="-1" aria-labelledby="stage-title">
+        <div class="stage-heading">
+          <h1 id="stage-title">Eientsukana <span>／</span> Cognitive Core</h1>
+          <p id="stage-subtitle">Орбитальная карта памяти</p>
+        </div>
+        <button id="atlas-panel-button" class="atlas-panel-button" type="button" aria-controls="inspector" aria-expanded="false">Память</button>
+        <div class="graph-frame">
+          <svg id="memory-graph" viewBox="-400 -400 800 800" aria-label="Интерактивная карта памяти">
+            <defs>
+              <radialGradient id="core-glow">
+                <stop stop-color="#43d5bb" stop-opacity=".24"/>
+                <stop offset="1" stop-color="#43d5bb" stop-opacity="0"/>
+              </radialGradient>
+              <symbol id="core-mark" viewBox="-16 -16 32 32">
+                <circle r="13"/><circle r="8"/><path d="M0-13 3-3 13 0 3 3 0 13-3 3-13 0-3-3Z"/><circle r="2" fill="currentColor"/>
+              </symbol>
+            </defs>
+            <g id="graph-world"></g>
+          </svg>
+        </div>
+        <div class="stage-foot">
+          <p id="graph-hint">Shift + колесо — масштаб</p>
+          <div class="zoom-tools" id="zoom-tools" aria-label="Масштаб атласа">
+            <button type="button" id="zoom-out" aria-label="Уменьшить масштаб">−</button>
+            <button type="button" id="zoom-reset" aria-label="Вернуть вид в центр">100%</button>
+            <button type="button" id="zoom-in" aria-label="Увеличить масштаб">+</button>
+            <button type="button" id="atlas-vk-toggle" aria-pressed="true" hidden>Группы ВК</button>
+          </div>
+          <p id="vk-orbit-key" class="vk-orbit-key" hidden>
+            <span>На связи</span><span>Ошибка</span><span>Без ключа</span>
+          </p>
+        </div>
+      </section>
+
+      <aside class="panel inspector" id="inspector" aria-label="Состояние и управление памятью" hidden>
+        <button id="atlas-panel-close" class="atlas-panel-close" type="button">Закрыть панель</button>
+        <section class="overview">
+          <div class="overview-heading">
+            <h2 class="panel-title" id="memory-state-heading" tabindex="-1">Состояние ядра</h2>
+            <button type="button" id="new-record-button" aria-controls="record-editor">+ Запись</button>
+          </div>
+          <div class="metrics" id="metrics"></div>
+        </section>
+        <details class="inspector-section" open>
+          <summary>Матрица активности записей</summary>
+          <div class="activity" id="activity"></div>
+          <p class="panel-note">Локальные записи за последние 7 дней</p>
+        </details>
+        <details class="inspector-section" open>
+          <summary>Уведомления</summary>
+          <p class="inspector-copy" id="notices" role="status">Загрузка записей…</p>
+        </details>
+        <details class="inspector-section" id="selection-section" open>
+          <summary>Выбранная запись</summary>
+          <div class="inspector-copy" id="record-details">Выберите запись на карте</div>
+        </details>
+        <details class="inspector-section" id="record-editor" open>
+          <summary>Добавить запись</summary>
+          <form class="memory-form" id="record-form">
+            <input id="record-title" maxlength="160" placeholder="Название" aria-label="Название записи" required>
+            <select id="record-category" aria-label="Категория записи"></select>
+            <input id="record-folder" maxlength="120" placeholder="Папка (необязательно)" aria-label="Папка записи">
+            <button id="add-record" type="submit" disabled>Добавить</button>
+          </form>
+        </details>
+        <details class="inspector-section">
+          <summary>Связь записей</summary>
+          <form class="memory-form" id="link-form">
+            <select id="link-source" aria-label="Первая запись" required></select>
+            <select id="link-target" aria-label="Вторая запись" required></select>
+            <button id="add-link" type="submit" disabled>Связать</button>
+          </form>
+          <p class="panel-note">Связать можно две сохранённые записи.</p>
+        </details>
+      </aside>
+    </div>
+
     <aside class="panel directory" aria-label="Структура памяти и календарь">
       <section>
         <h2 class="panel-title">Структура</h2>
         <div class="category-list" id="category-list"></div>
       </section>
+      <button id="vk-core-summary" class="vk-core-summary" type="button"
+              aria-label="Открыть ВК" aria-describedby="vk-core-counts" hidden>
+        <strong>ВК</strong><span id="vk-core-counts"></span>
+      </button>
       <section class="record-section" id="record-section">
         <h2 class="panel-title"><label for="record-search">Записи</label></h2>
         <input id="record-search" type="search" placeholder="Поиск записи" autocomplete="off">
@@ -48,7 +130,7 @@
       <section class="chronicle" aria-labelledby="chronicle-title">
         <h2 class="panel-title" id="chronicle-title">Местное время</h2>
         <time id="local-clock"></time>
-        <details open>
+        <details id="calendar-panel">
           <summary>Календарь</summary>
           <div class="calendar-head">
             <button type="button" id="previous-month" aria-label="Предыдущий месяц">‹</button>
@@ -61,92 +143,7 @@
       </section>
     </aside>
 
-    <section class="panel stage" id="stage" aria-labelledby="stage-title">
-      <div class="stage-heading">
-        <h1 id="stage-title">Eientsukana <span>／</span> Cognitive Core</h1>
-        <p id="stage-subtitle">Когнитивное ядро</p>
-      </div>
-      <button id="atlas-panel-button" class="atlas-panel-button" type="button" aria-controls="inspector" aria-expanded="false" hidden>Записи</button>
-      <div class="graph-frame">
-        <svg id="memory-graph" viewBox="-400 -400 800 800" aria-label="Интерактивная карта памяти">
-          <defs>
-            <radialGradient id="core-glow">
-              <stop stop-color="#43d5bb" stop-opacity=".24"/>
-              <stop offset="1" stop-color="#43d5bb" stop-opacity="0"/>
-            </radialGradient>
-            <symbol id="core-mark" viewBox="-16 -16 32 32">
-              <circle r="13"/><circle r="8"/><path d="M0-13 3-3 13 0 3 3 0 13-3 3-13 0-3-3Z"/><circle r="2" fill="currentColor"/>
-            </symbol>
-          </defs>
-          <g id="graph-world"></g>
-        </svg>
-      </div>
-      <div class="stage-foot">
-        <p id="graph-hint">Нажмите на ядро, чтобы открыть атлас</p>
-        <div class="zoom-tools" id="zoom-tools" hidden aria-label="Масштаб атласа">
-          <button type="button" id="zoom-out" aria-label="Уменьшить масштаб">−</button>
-          <button type="button" id="zoom-reset" aria-label="Вернуть вид в центр">100%</button>
-          <button type="button" id="zoom-in" aria-label="Увеличить масштаб">+</button>
-          <button type="button" id="atlas-vk-toggle" aria-pressed="true" hidden>Группы ВК</button>
-        </div>
-        <p id="vk-orbit-key" class="vk-orbit-key" hidden>
-          <span>На связи</span><span>Ошибка</span><span>Без ключа</span>
-        </p>
-        <nav class="dashboard-shortcuts" aria-label="Панели командного центра">
-          <button type="button" id="find-record-button">Найти запись</button>
-          <button type="button" id="memory-state-button">Состояние ядра</button>
-        </nav>
-        <button id="vk-core-summary" class="vk-core-summary" type="button"
-                aria-label="Открыть ВК" aria-describedby="vk-core-counts" hidden>
-          <strong>ВК</strong><span id="vk-core-counts"></span>
-        </button>
-      </div>
-    </section>
-
-    <aside class="panel inspector" id="inspector" aria-label="Состояние и управление памятью">
-      <button id="atlas-panel-close" class="atlas-panel-close" type="button" hidden>Закрыть панель</button>
-      <div id="atlas-records" hidden></div>
-      <section class="overview">
-        <div class="overview-heading">
-          <h2 class="panel-title" id="memory-state-heading" tabindex="-1">Состояние ядра</h2>
-          <button type="button" id="new-record-button" aria-controls="record-editor">+ Запись</button>
-        </div>
-        <div class="metrics" id="metrics"></div>
-      </section>
-      <details class="inspector-section" open>
-        <summary>Матрица активности записей</summary>
-        <div class="activity" id="activity"></div>
-        <p class="panel-note">Локальные записи за последние 7 дней</p>
-      </details>
-      <details class="inspector-section" open>
-        <summary>Уведомления</summary>
-        <p class="inspector-copy" id="notices" role="status">Загрузка записей…</p>
-      </details>
-      <details class="inspector-section" id="selection-section" open>
-        <summary>Выбранная запись</summary>
-        <div class="inspector-copy" id="record-details">Выберите запись на карте</div>
-      </details>
-      <details class="inspector-section" id="record-editor" open>
-        <summary>Добавить запись</summary>
-        <form class="memory-form" id="record-form">
-          <input id="record-title" maxlength="160" placeholder="Название" aria-label="Название записи" required>
-          <select id="record-category" aria-label="Категория записи"></select>
-          <input id="record-folder" maxlength="120" placeholder="Папка (необязательно)" aria-label="Папка записи">
-          <button id="add-record" type="submit" disabled>Добавить</button>
-        </form>
-      </details>
-      <details class="inspector-section">
-        <summary>Связь записей</summary>
-        <form class="memory-form" id="link-form">
-          <select id="link-source" aria-label="Первая запись" required></select>
-          <select id="link-target" aria-label="Вторая запись" required></select>
-          <button id="add-link" type="submit" disabled>Связать</button>
-        </form>
-        <p class="panel-note">Связать можно две сохранённые записи.</p>
-      </details>
-    </aside>
-
-    <section class="panel chat" id="chat-panel" aria-labelledby="chat-title" hidden>
+    <section class="panel chat" id="chat-panel" aria-labelledby="chat-title" tabindex="-1">
       <header class="chat-header">
         <h2 id="chat-title">Чат Cloud.ru</h2>
         <button id="reset-chat" type="button" disabled>Новый чат</button>
@@ -170,7 +167,7 @@
       </form>
     </section>
 
-    <section class="vk-panel" id="vk-panel" aria-label="ВКонтакте" hidden>
+    <section class="vk-panel" id="vk-panel" aria-label="ВКонтакте" tabindex="-1">
       <aside class="panel vk-groups" aria-labelledby="vk-groups-heading">
         <div class="vk-groups-head">
           <h2 id="vk-groups-heading">Группы ВК</h2>
