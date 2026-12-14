@@ -217,14 +217,14 @@
               <form id="vk-connect-form" class="vk-connect" autocomplete="off">
                 <label for="vk-key-mode">Режим</label>
                 <select id="vk-key-mode">
-                  <option value="read">Мониторинг · сервисный ключ</option>
+                  <option value="read">Мониторинг без публикации</option>
                   <option value="write">Мониторинг и публикация · ключ пользователя</option>
                 </select>
                 <label for="vk-token">Ключ доступа</label>
               <input id="vk-token" type="password" maxlength="4096" autocomplete="off" spellcheck="false"
                      aria-describedby="vk-service-hint vk-key-storage" required>
               <div id="vk-service-help">
-                <p class="panel-note" id="vk-service-hint">В кабинете VK ID выберите приложение, откройте «Информация о приложении» и скопируйте «Сервисный ключ».</p>
+                <p class="panel-note" id="vk-service-hint">В кабинете VK ID выберите приложение, откройте «Информация о приложении» и скопируйте «Сервисный ключ» для стены. Для охвата используйте пользовательский ключ с доступом к статистике.</p>
                 <p class="vk-key-links">
                   <a class="vk-link" href="https://id.vk.com/about/business/go" target="_blank" rel="noopener noreferrer">Кабинет VK ID ↗</a>
                   <a class="vk-link" href="https://dev.vk.ru/ru/api/access-token/getting-started" target="_blank" rel="noopener noreferrer">Ключи VK API ↗</a>
@@ -258,6 +258,43 @@
               <figcaption>Просмотры последних постов</figcaption>
               <div id="vk-views-chart" class="vk-views-chart"></div>
             </figure>
+            <details class="vk-analysis" id="vk-analysis">
+              <summary>Анализ постов</summary>
+              <div class="vk-analysis-filters">
+                <label>Группы
+                  <select id="vk-analysis-scope">
+                    <option value="selected">Выбранная</option>
+                    <option value="all">Все группы</option>
+                  </select>
+                </label>
+                <label>Посты за
+                  <select id="vk-analysis-days">
+                    <option value="7">7 дней</option>
+                    <option value="30" selected>30 дней</option>
+                    <option value="90">90 дней</option>
+                  </select>
+                </label>
+                <label>Топ по
+                  <select id="vk-analysis-metric">
+                    <option value="views">Просмотрам</option>
+                    <option value="likes">Лайкам</option>
+                    <option value="reach">Охвату</option>
+                    <option value="comments">Комментариям</option>
+                    <option value="reposts">Репостам</option>
+                  </select>
+                </label>
+              </div>
+              <button id="vk-load-reach" type="button" disabled>Запросить охват выбранной группы</button>
+              <p class="panel-note">Для охвата нужен пользовательский ключ ВК с доступом к статистике. Разрешать публикацию не нужно.</p>
+              <p class="feedback" id="vk-reach-feedback" role="status"></p>
+              <p class="panel-note" id="vk-analysis-status" role="status">Сравнение по сохранённым замерам.</p>
+              <div id="vk-analysis-leaders" class="vk-analysis-leaders" aria-label="Лидеры по показателям"></div>
+              <details id="vk-analysis-groups" class="vk-analysis-history" hidden>
+                <summary>Сравнение групп: среднее на пост</summary>
+                <ol id="vk-analysis-group-ranking" class="vk-analysis-ranking"></ol>
+              </details>
+              <ol id="vk-analysis-ranking" class="vk-analysis-ranking" aria-label="Рейтинг постов"></ol>
+            </details>
             <ol class="vk-posts" id="vk-posts" aria-label="Посты ВК"></ol>
           </section>
         </div>

@@ -32,7 +32,7 @@ MEMORY_CATEGORIES = {
     "Цели", "Эмоции", "Логика", "Воспоминания",
 }
 VK_ACTIONS = {
-    "/api/vk/groups", "/api/vk/connect", "/api/vk/disconnect", "/api/vk/refresh", "/api/vk/draft", "/api/vk/publish",
+    "/api/vk/groups", "/api/vk/connect", "/api/vk/disconnect", "/api/vk/refresh", "/api/vk/reach", "/api/vk/draft", "/api/vk/publish",
 }
 
 
@@ -281,6 +281,11 @@ class Handler(BaseHTTPRequestHandler):
                 with closing(settings_db()) as db:
                     vk.prepare(db)
                     self.respond(200, {"groups": vk.group_list(db)})
+            elif self.path == "/api/vk/analytics" or self.path.startswith("/api/vk/analytics?"):
+                query = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
+                with closing(settings_db()) as db:
+                    vk.prepare(db)
+                    self.respond(200, vk.analytics(db, query))
             elif self.path == "/api/vk" or self.path.startswith("/api/vk?"):
                 query = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
                 slug = vk.group_address(query.get("group", [vk.DEFAULT_GROUP])[0])
@@ -353,6 +358,8 @@ class Handler(BaseHTTPRequestHandler):
                 return vk.disconnect(db, slug)
             if self.path == "/api/vk/refresh":
                 return vk.refresh(db, slug, windows_secret)
+            if self.path == "/api/vk/reach":
+                return vk.refresh_reach(db, slug, windows_secret)
             if self.path == "/api/vk/draft":
                 return vk.save_draft(db, slug, body)
             return vk.publish(db, slug, body, windows_secret)

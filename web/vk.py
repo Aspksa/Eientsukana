@@ -7,6 +7,8 @@ from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from uuid import uuid4
 
+import vk_analytics
+
 
 DEFAULT_GROUP = "aspksqlive"
 GROUP_URL = "https://vk.ru/"
@@ -15,7 +17,7 @@ API_URL = "https://api.vk.com/method/"
 API_VERSION = "5.199"
 MAX_DRAFT = 6000
 WALL_PERMISSION = 8192
-METHODS = {"groups.getById", "account.getAppPermissions", "wall.get", "wall.post"}
+METHODS = {"groups.getById", "account.getAppPermissions", "wall.get", "wall.post", "stats.getPostReach"}
 REFUSALS = {
     5: "VK не принял ключ. Проверьте его тип и срок действия.",
     6: "ВК ограничил частоту запросов. Повторите чуть позже.",
@@ -170,6 +172,7 @@ def prepare(db):
         )
     """)
     db.execute("INSERT OR IGNORE INTO vk_community (slug, draft_id) VALUES (?, ?)", (DEFAULT_GROUP, uuid4().hex))
+    vk_analytics.prepare(db)
     db.commit()
 
 
@@ -272,6 +275,7 @@ def configure(db, slug, body, crypt):
         """, (group["id"], protected, mode, json.dumps(snapshot), slug, group["id"], row["token"]))
         if result.rowcount != 1:
             raise VkError(409, "ID сообщества или ключ подключения изменились. Обновите панель ВК.")
+        vk_analytics.record_wall(db, group["id"], snapshot)
         clear_connection_error(db, slug)
     return state(db, slug)
 
@@ -303,8 +307,52 @@ def refresh(db, slug, crypt):
         """, (json.dumps(snapshot), slug, row["token"]))
         if result.rowcount != 1:
             raise VkError(409, "Подключение изменилось. Обновите панель ВК.")
+        vk_analytics.record_wall(db, row["group_id"], snapshot)
         clear_connection_error(db, slug)
     return state(db, slug)
+
+
+def refresh_reach(db, slug, crypt):
+    row = lookup(db, slug)
+    token = credentials(row, crypt)
+    snapshot = json.loads(row["snapshot"]) if row["snapshot"] else {}
+    ids = list(dict.fromkeys(post["id"] for post in snapshot.get("posts", []) if positive_id(post.get("id"))))[:20]
+    if not ids:
+        raise VkError(400, "Сначала обновите стену группы. Нужен хотя бы один пост.")
+    verify_identity(token, row)
+    payload = vk_request("stats.getPostReach", token, owner_id=-row["group_id"],
+                         post_ids=",".join(map(str, ids)))
+    counts = vk_analytics.parse_reach(payload, ids)
+    if not counts:
+        raise VkError(400, "ВК не вернул охват этих постов. Просмотры и лайки остаются доступны.")
+    now = int(time.time())
+    with db:
+        # Acquire the write lock and reject a result for a connection replaced in flight.
+        current = db.execute("""
+            UPDATE vk_community SET group_id = group_id
+            WHERE slug = ? AND group_id = ? AND token IS ?
+        """, (slug, row["group_id"], row["token"]))
+        if current.rowcount != 1:
+            raise VkError(409, "Подключение изменилось. Обновите панель ВК.")
+        vk_analytics.record_reach(db, row["group_id"], now, counts)
+    return {"measured": len(counts), "requested": len(ids), "checked": now}
+
+
+def analytics(db, query):
+    slug = query.get("group", [""])[0]
+    group_id = lookup(db, group_address(slug))["group_id"] if slug else None
+    post = query.get("post", [""])[0]
+    if post:
+        if not slug or not post.isascii() or not post.isdecimal() or len(post) > 16 or not positive_id(int(post)):
+            raise VkError(400, "Укажите группу и ID поста.")
+        return {"samples": vk_analytics.history(db, group_id, int(post))}
+    days = query.get("days", ["30"])[0]
+    sort = query.get("metric", ["views"])[0]
+    if days not in ("7", "30", "90") or sort not in vk_analytics.METRICS:
+        raise VkError(400, "Выберите период и показатель из списка.")
+    # An unconnected selected group is empty, rather than a request for all groups.
+    return vk_analytics.rankings(db, group_id=group_id if not slug or group_id else 0,
+                                 days=int(days), sort=sort)
 
 
 def disconnect(db, slug):

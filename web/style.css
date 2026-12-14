@@ -503,3 +503,31 @@ body.presentation .atlas-panel-button, body.presentation .vk-panel { display: no
   .vk-actions button, .vk-add-group button, .vk-head-actions button { min-height: 36px; }
   .vk-core-summary { min-height: 32px; }
 }
+
+.vk-monitor:has(.vk-analysis[open]) { overflow-y: auto; }
+.vk-monitor:has(.vk-analysis[open]) .vk-posts { flex: 0 0 auto; max-height: 350px; }
+.vk-analysis {
+  min-width: 0;
+  flex: 0 0 auto;
+  margin-top: 10px;
+  padding: 9px 10px;
+  background: #101f28;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+.vk-analysis summary { cursor: pointer; color: var(--accent); font-weight: 650; }
+.vk-analysis-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(104px,1fr)); gap: 7px; margin: 8px 0; }
+.vk-analysis-filters label { min-width: 0; display: grid; gap: 4px; color: var(--muted); font-size: 11px; }
+.vk-analysis select { min-width: 0; padding: 4px; }
+.vk-analysis .panel-note { margin: 5px 0; }
+.vk-analysis button { max-width: 100%; }
+.vk-analysis-leaders { display: grid; grid-template-columns: repeat(auto-fit, minmax(104px,1fr)); gap: 5px; }
+.vk-analysis-leaders > div { background: #172a34; border-radius: 5px; padding: 6px; min-width: 0; font-size: 11px; }
+.vk-analysis-leaders strong, .vk-analysis-leaders a { display: block; }
+.vk-analysis-ranking { padding: 0 0 0 18px; margin: 6px 0 0; }
+.vk-analysis-ranking li { border-top: 1px solid var(--rule); padding: 5px 0; }
+.vk-analysis-ranking li > a { display: inline-block; font-size: 12px; }
+.vk-analysis-ranking p { margin: 4px 0; }
+.vk-analysis-history { font-size: 11px; color: var(--muted); }
+.vk-analysis-history p { line-height: 1.5; }

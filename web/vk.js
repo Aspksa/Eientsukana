@@ -8,6 +8,7 @@
   const keyMode = ui("vk-key-mode");
   const postList = ui("vk-posts");
   const viewsChart = ui("vk-views-chart");
+  const analysis = ui("vk-analysis");
   const groupList = ui("vk-group-list");
   const groupAddress = ui("vk-address");
   const groupSearch = ui("vk-group-search");
@@ -19,6 +20,7 @@
   let requestedGroup = "";
   let batch = null;
   let receiving = "";
+  let analysisVersion = 0;
 
   function element(tag, value) {
     const node = document.createElement(tag);
@@ -124,6 +126,7 @@
     ui("vk-disconnect").disabled = busy;
     ui("vk-disconnect").hidden = !current?.mode;
     ui("vk-refresh").disabled = busy || Boolean(batch) || !current?.mode;
+    ui("vk-load-reach").disabled = busy || Boolean(batch) || !current?.mode || !current?.snapshot?.posts.length;
     const batchButton = ui("vk-refresh-all");
     batchButton.disabled = batch ? batch.stop : busy || !current?.groups.some((group) => group.mode);
     batchButton.textContent = batch ? (batch.stop ? "Останавливаю…" : "Остановить") : "Обновить все";
@@ -167,6 +170,104 @@
         link?.focus({ preventScroll: true });
       });
       viewsChart.append(bar);
+    }
+  }
+
+  const metrics = { views: "Просмотры", likes: "Лайки", reach: "Охват", comments: "Комментарии", reposts: "Репосты" };
+  const formattedCount = (value) => Number.isSafeInteger(value) ? number.format(value) : "нет данных";
+  const formattedTime = (time) => timestamp.format(new Date(time * 1000));
+
+  function analysisLink(post, title) {
+    const link = element("a", title);
+    link.className = "vk-link";
+    link.href = "https://vk.ru/wall-" + post.groupId + "_" + post.id;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    return link;
+  }
+
+  function postMeasurements(post) {
+    const historyPanel = document.createElement("details");
+    historyPanel.className = "vk-analysis-history";
+    const output = document.createElement("div");
+    historyPanel.append(element("summary", "История просмотров и лайков"), output);
+    let loaded = false;
+    historyPanel.addEventListener("toggle", async () => {
+      if (!historyPanel.open || loaded) return;
+      loaded = true;
+      output.textContent = "Загружаю замеры…";
+      try {
+        const query = new URLSearchParams({ group: post.slug, post: String(post.id) });
+        const { samples } = await api("/api/vk/analytics?" + query);
+        output.replaceChildren(...samples.map((sample) => element("p",
+          formattedTime(sample.checked) + " · Просмотры: " + formattedCount(sample.views)
+          + " · Лайки: " + formattedCount(sample.likes))));
+        if (!samples.length) output.textContent = "Нет сохранённых замеров.";
+      } catch (error) {
+        loaded = false;
+        output.textContent = error.message;
+      }
+    });
+    return historyPanel;
+  }
+
+  async function loadAnalysis() {
+    const request = ++analysisVersion;
+    if (!analysis.open || !current) return;
+    const metric = ui("vk-analysis-metric").value;
+    const query = new URLSearchParams({ days: ui("vk-analysis-days").value, metric });
+    if (ui("vk-analysis-scope").value === "selected") query.set("group", current.slug);
+    const status = ui("vk-analysis-status");
+    const leaders = ui("vk-analysis-leaders");
+    const list = ui("vk-analysis-ranking");
+    const groupSummary = ui("vk-analysis-groups");
+    groupSummary.hidden = true;
+    const groupRanking = ui("vk-analysis-group-ranking");
+    groupRanking.replaceChildren();
+    status.textContent = "Считаю по сохранённым данным…";
+    leaders.replaceChildren();
+    list.replaceChildren();
+    try {
+      const result = await api("/api/vk/analytics?" + query);
+      if (request !== analysisVersion || !analysis.open) return;
+      if (!result.posts) {
+        status.textContent = "В выбранном периоде нет сохранённых постов. Обновите стену ВК.";
+        return;
+      }
+      status.textContent = metrics[metric] + " есть для " + number.format(result.coverage[metric])
+        + " из " + number.format(result.posts) + " сохранённых постов. Сравнение по последнему замеру, не за равное время после публикации.";
+      for (const [field, leader] of Object.entries(result.leaders)) {
+        const card = document.createElement("div");
+        card.append(element("strong", metrics[field] + ": " + formattedCount(leader?.[field])));
+        if (leader) {
+          card.append(analysisLink(leader, leader.groupName));
+        }
+        leaders.append(card);
+      }
+      if (result.groups.length) {
+        groupSummary.hidden = false;
+        for (const group of result.groups) {
+          groupRanking.append(element("li", group.name + ": " + number.format(group.average)
+            + " · замеров по постам " + group.measured + " из " + group.posts));
+        }
+      }
+      if (!result.top.length) {
+        list.append(element("li", "ВК не вернул этот показатель для сохранённых постов."));
+      }
+      for (const post of result.top) {
+        const item = document.createElement("li");
+        const values = ["views", "likes", "reach"].map((field) => metrics[field] + " " + formattedCount(post[field]));
+        if (metric === "comments" || metric === "reposts") values.push(metrics[metric] + " " + formattedCount(post[metric]));
+        item.append(analysisLink(post, post.groupName + " · " + formattedTime(post.published)),
+          element("p", post.excerpt || "Пост с вложениями"), element("p", values.join(" · ")));
+        if (post.reachChecked) {
+          item.append(element("small", "Замер охвата: " + formattedTime(post.reachChecked)));
+        }
+        item.append(postMeasurements(post));
+        list.append(item);
+      }
+    } catch (error) {
+      if (request === analysisVersion && analysis.open) status.textContent = error.message;
     }
   }
 
@@ -218,6 +319,7 @@
     }
     shareGroups(current.groups);
     syncControls();
+    if (analysis.open) void loadAnalysis();
   }
 
   async function run(channel, pending, operation) {
@@ -258,7 +360,7 @@
     keyMode.value = next.mode || "read";
     keyMode.dispatchEvent(new Event("change"));
     ui("vk-settings").open = !next.mode || Boolean(next.connectionError);
-    for (const channel of ["connect", "monitor", "editor"]) report(channel);
+    for (const channel of ["connect", "monitor", "editor", "reach"]) report(channel);
     render(next, true);
   }
 
@@ -330,6 +432,7 @@
     } finally {
       batch = null;
       setReceiving("");
+      if (analysis.open) void loadAnalysis();
     }
   }
 
@@ -414,6 +517,17 @@
       await saveDraft();
       render(await groupAction("publish", { draftId: current.draftId, confirmed: true }));
       report("editor", "Пост опубликован.");
+    });
+  });
+  analysis.addEventListener("toggle", loadAnalysis);
+  for (const id of ["vk-analysis-scope", "vk-analysis-days", "vk-analysis-metric"]) {
+    ui(id).addEventListener("change", loadAnalysis);
+  }
+  ui("vk-load-reach").addEventListener("click", () => {
+    run("reach", "Запрашиваю охват у ВК…", async () => {
+      const result = await groupAction("reach");
+      report("reach", "Охват получен для " + result.measured + " из " + result.requested + " постов.");
+      await loadAnalysis();
     });
   });
   ui("vk-refresh").addEventListener("click", refresh);
