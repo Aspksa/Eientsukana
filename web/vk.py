@@ -335,6 +335,8 @@ def refresh_reach(db, slug, crypt):
         if current.rowcount != 1:
             raise VkError(409, "Подключение изменилось. Обновите панель ВК.")
         vk_analytics.record_reach(db, row["group_id"], now, counts)
+        vk_analytics.record_windows(db, row["group_id"], now,
+                                    [p for p in snapshot["posts"] if p.get("id") in ids], payload)
     return {"measured": len(counts), "requested": len(ids), "checked": now}
 
 
@@ -350,6 +352,14 @@ def analytics(db, query):
     sort = query.get("metric", ["views"])[0]
     if days not in ("7", "30", "90") or sort not in vk_analytics.METRICS:
         raise VkError(400, "Выберите период и показатель из списка.")
+    lab = query.get("lab", [""])[0]
+    if lab:
+        offset = query.get("offset", ["0"])[0]
+        if (not slug or lab not in ("24", "72") or len(offset) > 5
+                or not offset.removeprefix("-").isascii() or not offset.removeprefix("-").isdecimal()
+                or not -720 <= int(offset) <= 840):
+            raise VkError(400, "Выберите группу, время замера и часовой пояс.")
+        return vk_analytics.reach_lab(db, group_id, int(days), int(lab), int(offset))
     # An unconnected selected group is empty, rather than a request for all groups.
     return vk_analytics.rankings(db, group_id=group_id if not slug or group_id else 0,
                                  days=int(days), sort=sort)

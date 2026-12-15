@@ -211,7 +211,41 @@
     return historyPanel;
   }
 
+  const labPanel = ui("vk-reach-lab");
+  let labVersion = 0;
+  async function loadReachLab() {
+    const sequence = ++labVersion;
+    if (!analysis.open || !labPanel.open || !current) return;
+    const status = ui("vk-lab-status");
+    const slots = ui("vk-lab-slots");
+    const offset = ui("vk-lab-offset");
+    slots.replaceChildren();
+    if (!offset.value || !offset.validity.valid) {
+      status.textContent = "Укажите часовой пояс от −12 до +14.";
+      return;
+    }
+    const query = new URLSearchParams({
+      group: current.slug, days: ui("vk-analysis-days").value,
+      lab: ui("vk-lab-hours").value, offset: String(Number(offset.value) * 60),
+    });
+    status.textContent = "Считаю по сохранённым замерам…";
+    try {
+      const result = await api("/api/vk/analytics?" + query);
+      if (sequence !== labVersion || !labPanel.open || !analysis.open) return;
+      const available = result.buckets.filter((b) => b.subscribers.posts || b.viral.posts);
+      status.textContent = (available.length ? "Медианный охват в каждом интервале." : "Подходящих замеров пока нет.")
+        + " Исключено: с рекламой " + result.paidExcluded + ", без сведений о рекламе " + result.unknownExcluded + ".";
+      for (const bucket of available) {
+        const value = (metric) => metric.posts ? number.format(metric.median) + " (постов: " + metric.posts + ")" : "нет данных";
+        slots.append(element("li", bucket.label + " · Подписчики: " + value(bucket.subscribers) + " · Вирусный: " + value(bucket.viral)));
+      }
+    } catch (error) {
+      if (sequence === labVersion && labPanel.open && analysis.open) status.textContent = error.message;
+    }
+  }
+
   async function loadAnalysis() {
+    loadReachLab();
     const request = ++analysisVersion;
     if (!analysis.open || !current) return;
     const metric = ui("vk-analysis-metric").value;
@@ -520,6 +554,8 @@
     });
   });
   analysis.addEventListener("toggle", loadAnalysis);
+  labPanel.addEventListener("toggle", loadReachLab);
+  for (const id of ["vk-lab-hours", "vk-lab-offset"]) ui(id).addEventListener("change", loadReachLab);
   for (const id of ["vk-analysis-scope", "vk-analysis-days", "vk-analysis-metric"]) {
     ui(id).addEventListener("change", loadAnalysis);
   }

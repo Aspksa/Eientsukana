@@ -2,6 +2,7 @@
 
 import json
 import time
+from statistics import median
 
 
 WALL_METRICS = ("views", "likes", "comments", "reposts")
@@ -17,6 +18,14 @@ def counter(value):
 
 def prepare(db):
     # vk.prepare holds its write transaction until both the schema and the seed commit.
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS vk_reach_window (
+            group_id INTEGER NOT NULL, post_id INTEGER NOT NULL, hours INTEGER NOT NULL,
+            published INTEGER NOT NULL, observed INTEGER NOT NULL, distance INTEGER NOT NULL,
+            subscribers INTEGER, viral INTEGER, ads INTEGER,
+            PRIMARY KEY (group_id, post_id, hours)
+        )
+    """)
     if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='vk_post_sample'").fetchone():
         return
     db.execute("""
@@ -50,6 +59,7 @@ def prepare(db):
 def prune_samples(db, now):
     db.execute("DELETE FROM vk_post_sample WHERE day < ?", (now // DAY - RETENTION_DAYS,))
     db.execute("DELETE FROM vk_post_reach WHERE observed < ?", (now - RETENTION_DAYS * DAY,))
+    db.execute("DELETE FROM vk_reach_window WHERE observed < ?", (now - RETENTION_DAYS * DAY,))
 
 
 def record_wall(db, group_id, snapshot, *, prune=True):
@@ -180,3 +190,61 @@ def history(db, group_id, post_id):
         FROM vk_post_sample WHERE group_id = ? AND post_id = ?
         ORDER BY day DESC LIMIT 14
     """, (group_id, post_id))]
+
+
+def record_windows(db, group_id, observed, posts, payload):
+    if not isinstance(payload, list):
+        return
+    dates = {p["id"]: p.get("date") for p in posts}
+    for item in payload:
+        if not isinstance(item, dict):
+            continue
+        post_id = counter(item.get("post_id"))
+        published = counter(dates.get(post_id))
+        if not published:
+            continue
+        subscribers = counter(item.get("reach_subscribers"))
+        if subscribers is None:
+            subscribers = counter(item.get("reach_subscribers_count"))
+        viral, ads = (counter(item.get(key)) for key in ("reach_viral", "reach_ads"))
+        if subscribers is None and viral is None and ads is None:
+            continue
+        for hours in (24, 72):
+            distance = abs(observed - published - hours * 3600)
+            if distance > 3 * 3600:
+                continue
+            db.execute("""
+                INSERT INTO vk_reach_window VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(group_id, post_id, hours) DO UPDATE SET
+                    published=excluded.published, observed=excluded.observed, distance=excluded.distance,
+                    subscribers=excluded.subscribers, viral=excluded.viral, ads=excluded.ads
+                WHERE excluded.distance < vk_reach_window.distance
+                   OR (excluded.distance = vk_reach_window.distance AND excluded.observed >= vk_reach_window.observed)
+            """, (group_id, post_id, hours, published, observed, distance, subscribers, viral, ads))
+
+
+def reach_lab(db, group_id, days, hours, offset, *, now=None):
+    now = int(time.time()) if now is None else now
+    windows = db.execute("""
+        SELECT post_id, published, observed, subscribers, viral, ads FROM vk_reach_window
+        WHERE group_id=? AND hours=? AND published BETWEEN ? AND ? AND observed<=?
+    """, (group_id, hours, now-days*DAY, now, now))
+    names = ("00–06", "06–12", "12–18", "18–24")
+    buckets = [{"label": label, "subscribers": [], "viral": []} for label in names]
+    paid = unknown = 0
+    for row in windows:
+        if row["ads"] is None:
+            unknown += 1
+            continue
+        if row["ads"] > 0:
+            paid += 1
+            continue
+        slot = (row["published"] + offset * 60) % DAY // (6 * 3600)
+        for key in ("subscribers", "viral"):
+            if row[key] is not None:
+                buckets[slot][key].append(row[key])
+    for bucket in buckets:
+        for key in ("subscribers", "viral"):
+            values = bucket[key]
+            bucket[key] = {"posts": len(values), "median": median(values) if values else None}
+    return {"buckets": buckets, "hours": hours, "paidExcluded": paid, "unknownExcluded": unknown}

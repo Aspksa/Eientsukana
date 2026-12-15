@@ -293,6 +293,21 @@
                 <summary>Сравнение групп: среднее на пост</summary>
                 <ol id="vk-analysis-group-ranking" class="vk-analysis-ranking"></ol>
               </details>
+              <details id="vk-reach-lab" class="vk-analysis-history">
+                <summary>Лаборатория охвата · выбранная группа</summary>
+                <div class="vk-analysis-filters">
+                  <label>Возраст поста
+                    <select id="vk-lab-hours"><option value="24">24 часа</option><option value="72">72 часа</option></select>
+                  </label>
+                  <label>Пояс аудитории (часы от UTC)
+                    <input id="vk-lab-offset" type="number" min="-12" max="14" step="0.25" value="10">
+                  </label>
+                </div>
+                <p class="panel-note">Нажмите «Запросить охват» через 24 или 72 часа после публикации (±3 часа). Вирусный охват может включать репосты, а не только рекомендации.</p>
+                <p id="vk-lab-status" class="panel-note" role="status"></p>
+                <ul id="vk-lab-slots" class="vk-analysis-ranking"></ul>
+                <p class="panel-note">Следующий тест: возьмите одну рубрику и чередуйте два времени, сохраняя формат. Для проверки формата, наоборот, оставьте время одинаковым.</p>
+              </details>
               <ol id="vk-analysis-ranking" class="vk-analysis-ranking" aria-label="Рейтинг постов"></ol>
             </details>
             <ol class="vk-posts" id="vk-posts" aria-label="Посты ВК"></ol>
